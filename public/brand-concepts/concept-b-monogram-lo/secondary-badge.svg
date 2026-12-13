@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="140" viewBox="0 0 480 140" fill="none">
+  <rect x="4" y="4" width="472" height="132" rx="66" fill="#142B49" stroke="#16A6A1" stroke-width="3"/>
+  <g transform="translate(30, 30) scale(1.25)">
+    
+      <rect x="6" y="6" width="52" height="52" rx="14" fill="#1B375C"/>
+      <path d="M17 17V41C17 44.3137 19.6863 47 23 47H33" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="39.5" cy="28.5" r="10.5" stroke="#16A6A1" stroke-width="5.2"/>
+      <circle cx="39.5" cy="28.5" r="3.2" fill="#FFFFFF"/>
+      <path d="M39.5 47H47" stroke="#16A6A1" stroke-width="5.2" stroke-linecap="round"/>
+    
+  </g>
+  <text x="128" y="74" fill="#FFFFFF" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="34" font-weight="800" letter-spacing="-0.8">Library<tspan fill="#16A6A1">OS</tspan></text>
+  <text x="130" y="100" fill="#9EE5E1" font-family="'Inter', system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="2.4">INDIA SAAS • VERIFIED PARTNER</text>
+</svg>

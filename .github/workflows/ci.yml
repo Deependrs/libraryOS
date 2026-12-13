@@ -1,0 +1,47 @@
+name: LibraryOS India CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: libraryos_india
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/libraryos_india
+      DATABASE_URL: postgresql://libraryos_app:libraryos_app_dev@localhost:5432/libraryos_india
+      SESSION_SECRET: ci-session-secret-minimum-32-characters-long
+      OTP_HMAC_SECRET: ci-otp-secret-minimum-32-characters-long
+      TRIAL_FINGERPRINT_SECRET: ci-trial-secret-minimum-32-characters-long
+      ENCRYPTION_MASTER_KEY_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - run: npm test
+      - run: npm run build

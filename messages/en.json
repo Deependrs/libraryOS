@@ -1,0 +1,51 @@
+{
+  "common": {
+    "appName": "LibraryOS India",
+    "tagline": "Multi-Tenant Library, Reading Room & Study Hall Management SaaS",
+    "save": "Save",
+    "cancel": "Cancel",
+    "create": "Create",
+    "search": "Search",
+    "loading": "Loading...",
+    "actions": "Actions",
+    "status": "Status",
+    "english": "English",
+    "hindi": "हिन्दी",
+    "refresh": "Refresh",
+    "exportCsv": "Export CSV",
+    "exportXlsx": "Export Excel",
+    "exportPdf": "Export PDF"
+  },
+  "nav": {
+    "overview": "Overview",
+    "branches": "Branches",
+    "students": "Students",
+    "seats": "Seat Map",
+    "memberships": "Memberships",
+    "payments": "Payments",
+    "whatsapp": "WhatsApp",
+    "reports": "Reports",
+    "staff": "Staff & Roles",
+    "billing": "Subscription",
+    "privacy": "DPDP Privacy",
+    "logout": "Sign Out"
+  },
+  "dashboard": {
+    "totalSeats": "Total Seats",
+    "occupiedSeats": "Occupied Seats",
+    "occupancy": "Occupancy",
+    "activeStudents": "Active Students",
+    "monthlyRevenue": "Monthly Revenue",
+    "dailyCollection": "Today's Collection",
+    "pendingDues": "Pending Dues",
+    "upcomingRenewals": "Renewals (7d)"
+  },
+  "auth": {
+    "loginTitle": "Sign in to LibraryOS India",
+    "registerTitle": "Register Your Library (7-Day Free Trial)",
+    "adminLoginTitle": "Platform Super Admin Portal",
+    "sendOtp": "Send Mobile OTP",
+    "verifyOtp": "Verify OTP",
+    "signIn": "Sign In"
+  }
+}

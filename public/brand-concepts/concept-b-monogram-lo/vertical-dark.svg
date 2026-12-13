@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="320" viewBox="0 0 360 320" fill="none">
+  <rect width="360" height="320" rx="28" fill="#142B49"/>
+  <g transform="translate(116, 40) scale(2)">
+    
+      <rect x="6" y="6" width="52" height="52" rx="14" fill="#1B375C"/>
+      <path d="M17 17V41C17 44.3137 19.6863 47 23 47H33" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="39.5" cy="28.5" r="10.5" stroke="#16A6A1" stroke-width="5.2"/>
+      <circle cx="39.5" cy="28.5" r="3.2" fill="#FFFFFF"/>
+      <path d="M39.5 47H47" stroke="#16A6A1" stroke-width="5.2" stroke-linecap="round"/>
+    
+  </g>
+  <text x="180" y="226" text-anchor="middle" fill="#FFFFFF" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="40" font-weight="800" letter-spacing="-1">Library<tspan fill="#16A6A1">OS</tspan></text>
+  <text x="180" y="256" text-anchor="middle" fill="#9EE5E1" font-family="'Inter', system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="3">SMART STUDY INFRASTRUCTURE</text>
+</svg>

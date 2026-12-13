@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="160" viewBox="0 0 640 160" fill="none">
+  <rect width="640" height="160" rx="24" fill="#FFFFFF"/>
+  <g transform="translate(36, 32) scale(1.5)">
+    
+      <path d="M10 17C10 13.6863 12.6863 11 16 11H29V51H15C12.2386 51 10 48.7614 10 46V17Z" fill="#142B49"/>
+      <path d="M35 11H48C51.3137 11 54 13.6863 54 17V46C54 48.7614 51.7614 51 49 51H35V11Z" fill="#16A6A1"/>
+      <path d="M16 20H24M16 27H24M16 34H22" stroke="#FFFFFF" stroke-width="2.75" stroke-linecap="round"/>
+      <path d="M40 21V31L45 27.5L50 31V21" stroke="#FFFFFF" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="45" cy="40" r="3.2" fill="#FFFFFF"/>
+      <rect x="30.25" y="14" width="3.5" height="39" rx="1.75" fill="#142B49"/>
+    
+  </g>
+  <text x="156" y="88" fill="#142B49" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="44" font-weight="800" letter-spacing="-1.2">Library<tspan fill="#16A6A1">OS</tspan></text>
+  <text x="158" y="118" fill="#16A6A1" font-family="'Inter', system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="3.2">STUDY SPACE OPERATING SYSTEM</text>
+</svg>

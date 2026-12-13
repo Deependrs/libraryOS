@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="140" viewBox="0 0 480 140" fill="none">
+  <rect x="4" y="4" width="472" height="132" rx="66" fill="#142B49" stroke="#16A6A1" stroke-width="3"/>
+  <g transform="translate(30, 30) scale(1.25)">
+    
+      <path d="M10 17C10 13.6863 12.6863 11 16 11H29V51H15C12.2386 51 10 48.7614 10 46V17Z" fill="#FFFFFF"/>
+      <path d="M35 11H48C51.3137 11 54 13.6863 54 17V46C54 48.7614 51.7614 51 49 51H35V11Z" fill="#16A6A1"/>
+      <path d="M16 20H24M16 27H24M16 34H22" stroke="#142B49" stroke-width="2.75" stroke-linecap="round"/>
+      <path d="M40 21V31L45 27.5L50 31V21" stroke="#142B49" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="45" cy="40" r="3.2" fill="#FFFFFF"/>
+      <rect x="30.25" y="14" width="3.5" height="39" rx="1.75" fill="#16A6A1"/>
+    
+  </g>
+  <text x="128" y="74" fill="#FFFFFF" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="34" font-weight="800" letter-spacing="-0.8">Library<tspan fill="#16A6A1">OS</tspan></text>
+  <text x="130" y="100" fill="#9EE5E1" font-family="'Inter', system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="2.4">INDIA SAAS • VERIFIED PARTNER</text>
+</svg>
