@@ -19,7 +19,7 @@ import {
 import { AppError, fail, ok } from "@/lib/api-response";
 import { hashPassword } from "@/lib/crypto";
 import { normalizePhoneE164 } from "@/lib/phone";
-import { validateOtpProof } from "@/server/auth/otp";
+import { consumeOtpProof } from "@/server/auth/otp";
 import { createTenantSession, setSessionCookie } from "@/server/auth/session";
 import {
   checkTrialEligibility,
@@ -29,6 +29,7 @@ import {
 import { recordAuditLog } from "@/server/audit/logger";
 import { syncWalletOnSubscriptionChange } from "@/server/whatsapp/wallet";
 import { normalizeShiftPricing } from "@/lib/shifts";
+import { normalizeFacilities } from "@/lib/facilities";
 import { generateRegisteredBranchSeats } from "@/server/seats/service";
 
 const shiftOptionSchema = z.object({
@@ -43,7 +44,7 @@ const registerSchema = z.object({
   mobile: z.string().trim().min(10, "Enter a valid 10-digit mobile number"),
   email: z.string().trim().email("Enter a valid email address"),
   password: z.string().min(8, "Password must be at least 8 characters").max(128),
-  otpProof: z.string().min(10, "Mobile OTP verification is required"),
+  otpProof: z.string().min(10, "Email OTP verification is required"),
   addressLine: z.string().trim().min(2, "Address must be at least 2 characters").max(250),
   city: z.string().trim().min(2, "City is required").max(80),
   state: z.string().trim().min(2, "State is required").max(80),
@@ -73,6 +74,7 @@ const registerSchema = z.object({
   is24x7: z.boolean().default(false),
   openingTime: z.string().regex(/^\d{2}:\d{2}$/).default("06:00"),
   closingTime: z.string().regex(/^\d{2}:\d{2}$/).default("23:00"),
+  facilities: z.array(z.string().trim().max(40)).max(20).optional(),
   reservedMonthlyRupees: z.number().min(0).max(100000).default(1000),
   nonReservedMonthlyRupees: z.number().min(0).max(100000).default(700),
   shiftPricing: z
@@ -103,14 +105,9 @@ export async function POST(req: NextRequest) {
     const email = body.email.trim().toLowerCase();
     const gstin = body.gstin ? body.gstin.trim().toUpperCase() : null;
 
-    if (!validateOtpProof("ORG_REGISTRATION", mobileE164, body.otpProof)) {
-      throw new AppError("VALIDATION_ERROR", "Mobile OTP verification is invalid or expired", 400);
-    }
-
     const db = getAdminDb();
     const ipAddress = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
     const fingerprints = computeTrialFingerprints({ mobileE164, email, gstin, ipAddress });
-    const trialEligible = await checkTrialEligibility(db, fingerprints);
 
     const passwordHash = await hashPassword(body.password);
     const [ownerRole] = await db.select().from(roles).where(eq(roles.code, "ORG_OWNER")).limit(1);
@@ -118,13 +115,27 @@ export async function POST(req: NextRequest) {
       throw new AppError("INTERNAL_ERROR", "System roles not seeded. Run db:seed first.", 500);
     }
 
-    const planCode = trialEligible ? "STARTER" : "FREE";
-    const plan = await getActivePlanByCode(db, planCode);
     const now = new Date();
-    const trialEndsAt = trialEligible ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000) : null;
-    const periodEnd = trialEndsAt ?? new Date("2099-12-31T23:59:59Z");
-
     const created = await db.transaction(async (tx) => {
+      const otpOk = await consumeOtpProof("ORG_REGISTRATION", email, body.otpProof, tx);
+      if (!otpOk) {
+        throw new AppError("VALIDATION_ERROR", "Email OTP verification is invalid or expired", 400);
+      }
+
+      const trialEligible = await checkTrialEligibility(tx, fingerprints);
+      const planCode = trialEligible ? "STARTER" : "FREE";
+      const plan = await getActivePlanByCode(tx, planCode);
+      const maxAllowedSeats = planCode === "STARTER" ? 100 : 30;
+      if (body.expectedSeats > maxAllowedSeats) {
+        throw new AppError(
+          "QUOTA_EXCEEDED",
+          `Requested ${body.expectedSeats} seats exceeds ${plan.displayName} plan limit (${maxAllowedSeats}).`,
+          403
+        );
+      }
+      const trialEndsAt = trialEligible ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000) : null;
+      const periodEnd = trialEndsAt ?? new Date("2099-12-31T23:59:59Z");
+
       const [org] = await tx
         .insert(organizations)
         .values({
@@ -166,6 +177,7 @@ export async function POST(req: NextRequest) {
               open: body.is24x7 ? "00:00" : body.openingTime,
               close: body.is24x7 ? "23:59" : body.closingTime,
               is24x7: body.is24x7,
+              facilities: normalizeFacilities(body.facilities),
             },
           },
           declaredCapacity: body.expectedSeats,
@@ -216,7 +228,7 @@ export async function POST(req: NextRequest) {
           mobileE164,
           passwordHash,
           preferredLanguage: body.defaultLanguage,
-          mobileVerifiedAt: now,
+          emailVerifiedAt: now,
         })
         .returning();
 
@@ -277,7 +289,7 @@ export async function POST(req: NextRequest) {
         newPlanCode: plan.code,
       });
 
-      return { org, branch, ownerUser, sub };
+      return { org, branch, ownerUser, sub, trialEligible, planCode };
     });
 
     const sess = await createTenantSession({
@@ -296,7 +308,7 @@ export async function POST(req: NextRequest) {
       entityType: "organization",
       entityId: created.org.id,
       ipAddress,
-      metadata: { trialEligible, planCode },
+      metadata: { trialEligible: created.trialEligible, planCode: created.planCode },
     });
 
     return ok(
@@ -306,7 +318,7 @@ export async function POST(req: NextRequest) {
           slug: created.org.slug,
           name: created.org.name,
           status: created.org.status,
-          trialEligible,
+          trialEligible: created.trialEligible,
         },
         defaultBranch: {
           id: created.branch.id,
@@ -319,7 +331,7 @@ export async function POST(req: NextRequest) {
           email: created.ownerUser.email,
         },
         subscription: {
-          planCode,
+          planCode: created.planCode,
           status: created.sub.status,
           trialEndsAt: created.sub.trialEndsAt,
         },

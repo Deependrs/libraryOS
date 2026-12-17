@@ -26,14 +26,19 @@ export async function PATCH(
         .select()
         .from(seats)
         .where(and(eq(seats.id, id), eq(seats.organizationId, ctx.organizationId)))
+        .for("update")
         .limit(1);
 
       if (!existing) throw new AppError("NOT_FOUND", "Seat not found", 404);
       if (!ctx.isOrgOwner && !ctx.allowedBranchIds.includes(existing.branchId)) {
         throw new AppError("FORBIDDEN_BRANCH", "Unauthorized branch", 403);
       }
-      if (existing.status === "OCCUPIED" && body.status && body.status !== "AVAILABLE") {
-        throw new AppError("SEAT_CONFLICT", "Release the occupied seat before blocking/maintenance", 409);
+      if (existing.status === "OCCUPIED" && body.status) {
+        throw new AppError(
+          "SEAT_CONFLICT",
+          "Release the occupied seat via /api/seats/release before changing status",
+          409
+        );
       }
 
       const [row] = await tx

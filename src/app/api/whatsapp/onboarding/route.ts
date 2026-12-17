@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { whatsappAccounts, whatsappTemplates } from "@/db/schema";
-import { fail, ok } from "@/lib/api-response";
+import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
+import { assertFeatureEnabled } from "@/server/entitlements/engine";
 import { getWhatsappProviderAdapter } from "@/server/whatsapp/providers";
 import { connectWhatsappAccount } from "@/server/whatsapp/service";
 import { getEnv } from "@/lib/env";
@@ -34,7 +35,11 @@ const onboardingSchema = z.discriminatedUnion("action", [
 
 export async function POST(req: NextRequest) {
   try {
-    const ctx = await requireTenantContext({ permission: "whatsapp:send" });
+    const ctx = await requireTenantContext({ permission: "org:settings" });
+    if (!ctx.isOrgOwner) {
+      throw new AppError("FORBIDDEN_ROLE", "Only the library owner can configure WhatsApp onboarding", 403);
+    }
+    await assertFeatureEnabled(ctx.organizationId, "whatsapp_automation");
     const body = onboardingSchema.parse(await req.json());
     const env = getEnv();
 
@@ -112,7 +117,12 @@ export async function POST(req: NextRequest) {
         await tx
           .update(whatsappAccounts)
           .set({ lastSyncedAt: new Date() })
-          .where(eq(whatsappAccounts.id, body.accountId));
+          .where(
+            and(
+              eq(whatsappAccounts.id, body.accountId),
+              eq(whatsappAccounts.organizationId, ctx.organizationId)
+            )
+          );
       }
 
       return tx

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { paymentGatewayFeeConfigs } from "@/db/schema";
-import { fail, ok } from "@/lib/api-response";
+import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
 import { recordAuditLog } from "@/server/audit/logger";
 
@@ -39,7 +39,10 @@ const upsertFeeConfigSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const ctx = await requireTenantContext({ permission: "payments:write" });
+    const ctx = await requireTenantContext({ permission: "org:settings" });
+    if (!ctx.isOrgOwner) {
+      throw new AppError("FORBIDDEN_ROLE", "Only the library owner can update gateway fee rules", 403);
+    }
     const body = upsertFeeConfigSchema.parse(await req.json());
 
     const created = await withTenant(ctx.organizationId, async (tx) => {

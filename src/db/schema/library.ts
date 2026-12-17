@@ -31,9 +31,9 @@ export const branches = pgTable(
     pinCode: char("pin_code", { length: 6 }).notNull(),
     contactMobileE164: text("contact_mobile_e164").notNull(),
     openingHours: jsonb("opening_hours")
-      .$type<Record<string, { open: string; close: string; is24x7?: boolean }>>()
+      .$type<Record<string, { open: string; close: string; is24x7?: boolean; facilities?: string[] }>>()
       .notNull()
-      .default({ mon_sun: { open: "06:00", close: "23:00", is24x7: false } }),
+      .default({ mon_sun: { open: "06:00", close: "23:00", is24x7: false, facilities: [] } }),
     declaredCapacity: integer("declared_capacity").notNull().default(0),
     managerUserId: uuid("manager_user_id"),
     areaLandmark: text("area_landmark"),
@@ -130,6 +130,7 @@ export const students = pgTable(
     mobileE164: text("mobile_e164").notNull(),
     whatsappE164: text("whatsapp_e164"),
     email: text("email"),
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     photoObjectKey: text("photo_object_key"),
     passwordHash: text("password_hash"),
     aadhaarLast4: char("aadhaar_last4", { length: 4 }),
@@ -150,6 +151,9 @@ export const students = pgTable(
     uniqueIndex("uq_students_org_mobile_active")
       .on(table.organizationId, table.mobileE164)
       .where(sql`${table.deletedAt} IS NULL`),
+    uniqueIndex("uq_students_org_email_active")
+      .on(table.organizationId, sql`lower(${table.email})`)
+      .where(sql`${table.deletedAt} IS NULL AND ${table.email} IS NOT NULL`),
     index("idx_students_org_branch_status")
       .on(table.organizationId, table.branchId, table.status)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -242,6 +246,35 @@ export const seatAssignments = pgTable(
       .on(table.seatId)
       .where(sql`${table.status} = 'ACTIVE' AND ${table.assignmentType} = 'NON_RESERVED'`),
     index("idx_seat_assignments_student").on(table.organizationId, table.studentId, table.status),
+  ]
+);
+
+export const seatHolds = pgTable(
+  "seat_holds",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    seatId: uuid("seat_id")
+      .notNull()
+      .references(() => seats.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    membershipId: uuid("membership_id").references(() => memberships.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("ACTIVE"), // ACTIVE | CONVERTED | RELEASED | EXPIRED
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_active_seat_hold")
+      .on(table.seatId)
+      .where(sql`${table.status} = 'ACTIVE'`),
+    index("idx_seat_holds_org_branch").on(table.organizationId, table.branchId, table.status, table.expiresAt),
   ]
 );
 
@@ -476,3 +509,32 @@ export const enquiryFollowups = pgTable("enquiry_followups", {
   nextFollowupDate: date("next_followup_date"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const platformReviews = pgTable(
+  "platform_reviews",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    reviewerType: text("reviewer_type").notNull(), // STUDENT | OWNER
+    reviewerName: text("reviewer_name").notNull(),
+    libraryName: text("library_name"),
+    city: text("city"),
+    rating: integer("rating").notNull(),
+    title: text("title"),
+    comment: text("comment").notNull(),
+    organizationId: uuid("organization_id").references(() => organizations.id, {
+      onDelete: "set null",
+    }),
+    studentId: uuid("student_id").references(() => students.id, { onDelete: "set null" }),
+    userId: uuid("user_id"),
+    isVerified: boolean("is_verified").notNull().default(false),
+    isPublished: boolean("is_published").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_platform_reviews_published").on(
+      table.isPublished,
+      table.reviewerType,
+      table.createdAt
+    ),
+  ]
+);

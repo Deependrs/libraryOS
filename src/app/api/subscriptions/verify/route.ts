@@ -1,10 +1,13 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { getAdminDb } from "@/db/client";
+import { and, eq } from "drizzle-orm";
+import { getAdminDb, withTenant } from "@/db/client";
+import { checkoutOrders } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { hmacSha256Hex, timingSafeEqualHex } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
 import { requireTenantContext } from "@/server/auth/session";
+import { fetchRazorpayPayment } from "@/server/finance/gateways";
 import {
   activatePaidSubscription,
   getActivePlanByCode,
@@ -46,23 +49,57 @@ export async function POST(req: NextRequest) {
     const totalPaise = subtotalPaise + gstPaise;
 
     let gatewayPaymentId: string;
-    let gatewayOrderId: string | null = null;
+    let gatewayOrderId: string;
 
     if (body.paymentVerification.mode === "RAZORPAY") {
+      const rzpProof = body.paymentVerification;
       if (!env.RAZORPAY_KEY_SECRET) {
         throw new AppError("VALIDATION_ERROR", "Razorpay is not configured on this server", 400);
       }
       const expected = hmacSha256Hex(
         env.RAZORPAY_KEY_SECRET,
-        `${body.paymentVerification.gatewayOrderId}|${body.paymentVerification.gatewayPaymentId}`
+        `${rzpProof.gatewayOrderId}|${rzpProof.gatewayPaymentId}`
       );
-      if (!timingSafeEqualHex(expected, body.paymentVerification.gatewaySignature)) {
+      if (!timingSafeEqualHex(expected, rzpProof.gatewaySignature)) {
         throw new AppError("VALIDATION_ERROR", "Invalid payment signature", 402);
       }
-      gatewayOrderId = body.paymentVerification.gatewayOrderId;
-      gatewayPaymentId = body.paymentVerification.gatewayPaymentId;
+      const [orderRow] = await withTenant(ctx.organizationId, (tx) =>
+        tx
+          .select()
+          .from(checkoutOrders)
+          .where(
+            and(
+              eq(checkoutOrders.organizationId, ctx.organizationId),
+              eq(checkoutOrders.gatewayOrderId, rzpProof.gatewayOrderId)
+            )
+          )
+          .limit(1)
+      );
+      if (
+        !orderRow ||
+        orderRow.purpose !== "SUBSCRIPTION_UPGRADE" ||
+        orderRow.planId !== plan.id ||
+        orderRow.billingCycle !== body.billingCycle ||
+        orderRow.amountPaise !== totalPaise
+      ) {
+        throw new AppError("VALIDATION_ERROR", "Checkout order does not match this organization or plan", 402);
+      }
+      const rpPayment = await fetchRazorpayPayment(rzpProof.gatewayPaymentId);
+      if (
+        rpPayment.orderId !== rzpProof.gatewayOrderId ||
+        rpPayment.amountPaise !== totalPaise ||
+        (rpPayment.status !== "captured" && rpPayment.status !== "authorized")
+      ) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Razorpay payment amount, order, or capture status failed verification",
+          402
+        );
+      }
+      gatewayOrderId = rzpProof.gatewayOrderId;
+      gatewayPaymentId = rzpProof.gatewayPaymentId;
     } else {
-      if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
+      if (env.NODE_ENV === "production" || (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET)) {
         throw new AppError(
           "PAYMENT_PENDING",
           "Razorpay checkout is required to upgrade subscription",
@@ -101,7 +138,7 @@ export async function POST(req: NextRequest) {
         throw new AppError("PAYMENT_PENDING", "Checkout session expired", 402);
       }
       gatewayOrderId = checkoutToken;
-      gatewayPaymentId = body.paymentVerification.paymentRef?.trim() || checkoutToken;
+      gatewayPaymentId = checkoutToken;
     }
 
     await activatePaidSubscription({

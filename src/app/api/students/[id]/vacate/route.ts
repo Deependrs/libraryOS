@@ -1,8 +1,16 @@
 import { NextRequest } from "next/server";
-import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { memberships, seatAssignments, students } from "@/db/schema";
+import {
+  cashPaymentRequests,
+  memberships,
+  paymentOrders,
+  seatAssignments,
+  seatHolds,
+  students,
+} from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
+import { todayIST } from "@/lib/timing";
 import { requireTenantContext } from "@/server/auth/session";
 import { decrementQuota } from "@/server/entitlements/engine";
 import { releaseSeatTransactional } from "@/server/seats/service";
@@ -15,9 +23,7 @@ export async function POST(
   try {
     const { id } = await context.params;
     const ctx = await requireTenantContext({ permission: "students:write" });
-    const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
-      new Date()
-    );
+    const todayStr = todayIST();
     const now = new Date();
 
     const result = await withTenant(ctx.organizationId, async (tx) => {
@@ -31,6 +37,7 @@ export async function POST(
             isNull(students.deletedAt)
           )
         )
+        .for("update")
         .limit(1);
 
       if (!existing) throw new AppError("NOT_FOUND", "Student not found", 404);
@@ -38,7 +45,7 @@ export async function POST(
         throw new AppError("FORBIDDEN_BRANCH", "Unauthorized branch", 403);
       }
 
-      // 1. Free any active physical seats held by this student (keep assignment history)
+      // 1. Free any active physical seats and holds held by this student
       const activeSeats = await tx
         .select({ seatId: seatAssignments.seatId })
         .from(seatAssignments)
@@ -53,12 +60,47 @@ export async function POST(
       for (const s of activeSeats) {
         await releaseSeatTransactional(tx, {
           organizationId: ctx.organizationId,
+          branchId: existing.branchId,
           seatId: s.seatId,
+          studentId: id,
           assignmentStatus: "RELEASED",
         });
       }
 
-      // 2. Cancel due/overdue unpaid memberships so student moves out of active/overdue queue
+      await tx
+        .update(seatHolds)
+        .set({ status: "RELEASED" })
+        .where(
+          and(
+            eq(seatHolds.organizationId, ctx.organizationId),
+            eq(seatHolds.studentId, id),
+            eq(seatHolds.status, "ACTIVE")
+          )
+        );
+
+      // 2. Cancel open cash/payment orders & open memberships so student cannot auto-reactivate
+      await tx
+        .update(cashPaymentRequests)
+        .set({ status: "CASH_EXPIRED", updatedAt: now })
+        .where(
+          and(
+            eq(cashPaymentRequests.organizationId, ctx.organizationId),
+            eq(cashPaymentRequests.studentId, id),
+            inArray(cashPaymentRequests.status, ["CASH_PENDING", "CASH_UNDER_VERIFICATION"])
+          )
+        );
+
+      await tx
+        .update(paymentOrders)
+        .set({ status: "EXPIRED", updatedAt: now })
+        .where(
+          and(
+            eq(paymentOrders.organizationId, ctx.organizationId),
+            eq(paymentOrders.studentId, id),
+            inArray(paymentOrders.status, ["CREATED", "PENDING"])
+          )
+        );
+
       await tx
         .update(memberships)
         .set({ status: "CANCELLED", updatedAt: now })
@@ -66,8 +108,7 @@ export async function POST(
           and(
             eq(memberships.organizationId, ctx.organizationId),
             eq(memberships.studentId, id),
-            inArray(memberships.status, ["ACTIVE", "EXPIRED", "PENDING_PAYMENT"]),
-            or(lte(memberships.endDate, todayStr), ne(memberships.paymentStatus, "PAID"))
+            inArray(memberships.status, ["ACTIVE", "EXPIRED", "PENDING_PAYMENT"])
           )
         );
 

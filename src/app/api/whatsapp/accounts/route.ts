@@ -3,7 +3,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { whatsappAccounts } from "@/db/schema";
-import { fail, ok } from "@/lib/api-response";
+import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
 import { assertFeatureEnabled } from "@/server/entitlements/engine";
 import { connectWhatsappAccount } from "@/server/whatsapp/service";
@@ -41,7 +41,10 @@ const connectSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const ctx = await requireTenantContext({ permission: "whatsapp:send" });
+    const ctx = await requireTenantContext({ permission: "org:settings" });
+    if (!ctx.isOrgOwner) {
+      throw new AppError("FORBIDDEN_ROLE", "Only the library owner can connect WhatsApp accounts", 403);
+    }
     await assertFeatureEnabled(ctx.organizationId, "whatsapp_automation");
     const body = connectSchema.parse(await req.json());
     const account = await connectWhatsappAccount({

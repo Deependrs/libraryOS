@@ -1,11 +1,18 @@
 import fs from "node:fs";
 import { NextRequest } from "next/server";
 import { cookies } from "next/headers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getAdminDb } from "@/db/client";
 import { branches, organizations } from "@/db/schema";
 import { resolveBranchVideoFile } from "@/server/storage/branch-video";
-import { SESSION_COOKIE_NAME, resolveTenantSessionFromToken } from "@/server/auth/session";
+import {
+  SESSION_COOKIE_NAME,
+  STUDENT_SESSION_COOKIE_NAME,
+  resolveStudentSessionFromToken,
+  resolveTenantSessionFromToken,
+} from "@/server/auth/session";
+
+const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 export async function GET(
   req: NextRequest,
@@ -13,18 +20,22 @@ export async function GET(
 ) {
   try {
     const { branchId } = await context.params;
+    if (!UUID_REGEX.test(branchId)) {
+      return new Response("Video not found", { status: 404 });
+    }
     const db = getAdminDb();
 
     const [row] = await db
       .select({
         walkthroughVideoKey: branches.walkthroughVideoKey,
+        branchId: branches.id,
         orgId: organizations.id,
         orgStatus: organizations.status,
         isPublicListed: organizations.isPublicListed,
       })
       .from(branches)
       .innerJoin(organizations, eq(branches.organizationId, organizations.id))
-      .where(eq(branches.id, branchId))
+      .where(and(eq(branches.id, branchId), eq(branches.status, "ACTIVE")))
       .limit(1);
 
     if (!row || !row.walkthroughVideoKey) {
@@ -36,12 +47,25 @@ export async function GET(
 
     if (!isPubliclyAccessible) {
       const cookieStore = await cookies();
-      const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-      const tenantCtx = rawToken ? await resolveTenantSessionFromToken(rawToken) : null;
-      if (!tenantCtx || tenantCtx.organizationId !== row.orgId) {
+      const tenantToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+      const tenantCtx = tenantToken ? await resolveTenantSessionFromToken(tenantToken) : null;
+      const tenantAllowed =
+        Boolean(tenantCtx && tenantCtx.organizationId === row.orgId) &&
+        (tenantCtx!.isOrgOwner || tenantCtx!.allowedBranchIds.includes(row.branchId));
+
+      let studentAllowed = false;
+      if (!tenantAllowed) {
+        const stuToken = cookieStore.get(STUDENT_SESSION_COOKIE_NAME)?.value;
+        const stuCtx = stuToken ? await resolveStudentSessionFromToken(stuToken) : null;
+        studentAllowed = Boolean(stuCtx && stuCtx.organizationId === row.orgId);
+      }
+
+      if (!tenantAllowed && !studentAllowed) {
         return new Response("Video not available", { status: 404 });
       }
     }
+
+    const cacheControl = isPubliclyAccessible ? "public, max-age=3600" : "private, no-store";
 
     const { fullPath, stream: blobStream, size, contentType } = await resolveBranchVideoFile(
       row.walkthroughVideoKey
@@ -52,7 +76,8 @@ export async function GET(
         headers: {
           "Content-Length": String(size),
           "Content-Type": contentType,
-          "Cache-Control": "public, max-age=3600",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": cacheControl,
         },
       });
     }
@@ -81,7 +106,8 @@ export async function GET(
           "Accept-Ranges": "bytes",
           "Content-Length": String(chunkSize),
           "Content-Type": contentType,
-          "Cache-Control": "public, max-age=3600",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": cacheControl,
         },
       });
     }
@@ -93,7 +119,8 @@ export async function GET(
         "Content-Length": String(size),
         "Accept-Ranges": "bytes",
         "Content-Type": contentType,
-        "Cache-Control": "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": cacheControl,
       },
     });
   } catch {

@@ -105,7 +105,7 @@ const PLAN_DEFINITIONS = [
       { key: "max_seats", type: "INTEGER", intValue: 600 },
       { key: "max_active_students", type: "INTEGER", intValue: 500 },
       { key: "max_staff_accounts", type: "INTEGER", intValue: 15 },
-      { key: "max_whatsapp_monthly", type: "INTEGER", intValue: 1500 },
+      { key: "max_whatsapp_monthly", type: "INTEGER", intValue: 3000 },
       { key: "custom_membership_plans", type: "BOOLEAN", boolValue: true },
       { key: "pdf_receipts", type: "BOOLEAN", boolValue: true },
       { key: "whatsapp_automation", type: "BOOLEAN", boolValue: true },

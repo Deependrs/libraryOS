@@ -19,6 +19,10 @@ import {
   SHIFT_ORDER,
   type ShiftPricingMap,
 } from "@/lib/shifts";
+import { compressImageFileForUpload } from "@/lib/client-image";
+import { type FacilityCode } from "@/lib/facilities";
+import { FacilitySelector } from "@/components/facilities/FacilityUI";
+import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
 
 interface DraftPhoto {
   category: "EXTERIOR" | "READING_HALL" | "STUDY_ROOM" | "LUNCH_SPACE" | "OTHER";
@@ -63,6 +67,7 @@ export default function RegisterLibraryBranchPage() {
   const [is24x7, setIs24x7] = useState(false);
   const [openingTime, setOpeningTime] = useState("06:00");
   const [closingTime, setClosingTime] = useState("23:00");
+  const [facilities, setFacilities] = useState<FacilityCode[]>(["AC", "CAMERA", "WIFI", "RO_WATER"]);
 
   const [demoEnabled, setDemoEnabled] = useState(true);
   const [demoIsFree, setDemoIsFree] = useState(true);
@@ -148,8 +153,10 @@ export default function RegisterLibraryBranchPage() {
             open: openingTime,
             close: closingTime,
             is24x7,
+            facilities,
           },
         },
+        facilities,
         demoEnabled,
         demoIsFree,
         demoFeePaise: demoIsFree ? 0 : Math.round(Number(demoFeeRupees || "0") * 100),
@@ -206,7 +213,7 @@ export default function RegisterLibraryBranchPage() {
           order_id: checkout.gatewayOrderId,
           amount: checkout.amountPaise,
           currency: "INR",
-          name: orgName || "LibraryOS India",
+          name: orgName || "ChapterAtoZ Libraries",
           description: `Register Branch: ${branchName} (${branchCode.toUpperCase()})`,
           handler: async (resp: {
             razorpay_order_id: string;
@@ -250,8 +257,9 @@ export default function RegisterLibraryBranchPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 py-8 px-4">
-      <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 airbnb-shadow space-y-6">
+    <div className="living-workspace min-h-dvh relative py-8 px-4 overflow-x-clip">
+      <LivingLibrary3DBackground />
+      <div className="living-workspace-content relative z-10 mx-auto max-w-2xl lw-data-panel p-5 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/app?tab=branches"
@@ -265,23 +273,23 @@ export default function RegisterLibraryBranchPage() {
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="icon-3d flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#142B49] to-[#16A6A1] text-white">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E6EFF9] border border-[#78B7DE]/45 text-[#315CDB]">
             <Building2 className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-heading text-2xl font-extrabold text-[#142B49]">
+            <h1 className="font-heading text-2xl font-extrabold text-[#34445D]">
               Register Your Library Branch
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#69778A]">
               {orgName ? `${orgName} — ` : ""}Complete all branch details and payment to create your new branch.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 text-xs font-bold">
-          <div className="flex-1 rounded-full h-2 bg-[#142B49]" />
-          <div className={`flex-1 rounded-full h-2 ${step === "PAYMENT" ? "bg-[#16A6A1]" : "bg-slate-200"}`} />
-          <span className="ml-2 text-slate-600">
+          <div className="flex-1 rounded-full h-2 bg-[#315CDB]" />
+          <div className={`flex-1 rounded-full h-2 ${step === "PAYMENT" ? "bg-[#78B7DE]" : "bg-[#EEECE5]"}`} />
+          <span className="ml-2 text-[#69778A]">
             {step === "DETAILS" ? "Step 1 / 2: Branch Details" : "Step 2 / 2: Payment"}
           </span>
         </div>
@@ -470,6 +478,11 @@ export default function RegisterLibraryBranchPage() {
               </div>
             </div>
 
+            {/* Compact Icon-Front Branch Facilities */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <FacilitySelector value={facilities} onChange={setFacilities} variant="classic" />
+            </div>
+
             {/* Demo Pass Settings */}
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -620,12 +633,16 @@ export default function RegisterLibraryBranchPage() {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => {
-                        const next = [...draftPhotos];
-                        next[idx] = { ...next[idx], file: e.target.files?.[0] ?? null };
-                        setDraftPhotos(next);
+                      onChange={async (e) => {
+                        const raw = e.target.files?.[0] ?? null;
+                        const processed = raw ? await compressImageFileForUpload(raw) : null;
+                        setDraftPhotos((prev) =>
+                          prev.map((item, itemIdx) =>
+                            itemIdx === idx ? { ...item, file: processed } : item
+                          )
+                        );
                       }}
-                      className="text-xs text-slate-600"
+                      className="w-full text-xs text-slate-600"
                     />
                   </div>
                 ))}
@@ -695,7 +712,7 @@ export default function RegisterLibraryBranchPage() {
                 type="button"
                 disabled={loading}
                 onClick={handleCompletePayment}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#16A6A1] to-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-md hover:opacity-95 disabled:opacity-60 transition"
+                className="lw-btn-primary flex-1 inline-flex items-center justify-center gap-2 py-3.5 text-sm font-extrabold disabled:opacity-60"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {loading

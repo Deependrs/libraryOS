@@ -246,3 +246,26 @@ export const billingWebhooks = pgTable(
   },
   (table) => [uniqueIndex("uq_billing_webhook_provider_event").on(table.provider, table.providerEventId)]
 );
+
+export const checkoutOrders = pgTable(
+  "checkout_orders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    purpose: text("purpose").notNull(), // SUBSCRIPTION_UPGRADE | BRANCH_REGISTRATION
+    planId: uuid("plan_id").references(() => subscriptionPlans.id),
+    billingCycle: text("billing_cycle"),
+    provider: text("provider").notNull(), // RAZORPAY | DEV_CHECKOUT
+    gatewayOrderId: text("gateway_order_id").notNull().unique(),
+    gatewayPaymentId: text("gateway_payment_id").unique(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    status: text("status").notNull().default("CREATED"), // CREATED | CONSUMED | EXPIRED | FAILED
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_checkout_orders_org").on(table.organizationId, table.createdAt)]
+);

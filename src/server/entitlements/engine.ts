@@ -1,5 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
-import { type DbClient, getAdminDb } from "@/db/client";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { type DbClient, withTenant } from "@/db/client";
 import {
   organizations,
   organizationSubscriptions,
@@ -51,7 +51,10 @@ export async function getOrgEntitlements(
   organizationId: string,
   dbOrTx?: DbClient
 ): Promise<ResolvedEntitlements> {
-  const db = dbOrTx ?? getAdminDb();
+  if (!dbOrTx) {
+    return withTenant(organizationId, (tx) => getOrgEntitlements(organizationId, tx));
+  }
+  const db = dbOrTx;
 
   const [row] = await db
     .select({
@@ -75,10 +78,35 @@ export async function getOrgEntitlements(
     throw new AppError("NOT_FOUND", "Active organization subscription not found", 404);
   }
 
+  const now = new Date();
+  const isPaidOrTrial = row.plan.code !== "FREE";
+  const isExpiredTrial =
+    row.sub.status === "TRIALING" && Boolean(row.sub.trialEndsAt && row.sub.trialEndsAt <= now);
+  const isCancelledExpired = row.sub.cancelAtPeriodEnd && row.sub.currentPeriodEnd <= now;
+  const isInactiveSub = row.sub.status === "EXPIRED" || row.sub.status === "CANCELLED";
+  const isPastDueGraceEnded =
+    row.sub.status === "PAST_DUE" &&
+    row.sub.currentPeriodEnd.getTime() + 3 * 24 * 60 * 60 * 1000 <= now.getTime();
+  const shouldFallbackToFree =
+    isPaidOrTrial && (isExpiredTrial || isCancelledExpired || isInactiveSub || isPastDueGraceEnded);
+
+  let effectivePlan = row.plan;
+  if (shouldFallbackToFree) {
+    const [freePlan] = await db
+      .select()
+      .from(subscriptionPlans)
+      .where(eq(subscriptionPlans.code, "FREE"))
+      .orderBy(desc(subscriptionPlans.version))
+      .limit(1);
+    if (freePlan) {
+      effectivePlan = freePlan;
+    }
+  }
+
   const featRows = await db
     .select()
     .from(planFeatures)
-    .where(eq(planFeatures.planId, row.plan.id));
+    .where(eq(planFeatures.planId, effectivePlan.id));
 
   const limits: Record<string, number | null> = {};
   const features: Record<string, boolean> = {};
@@ -91,8 +119,8 @@ export async function getOrgEntitlements(
     }
   }
 
-  // Apply Enterprise per-organization custom overrides if present
-  if (row.sub.customLimitsJson) {
+  // Apply Enterprise per-organization custom overrides only while subscription is valid
+  if (!shouldFallbackToFree && row.sub.customLimitsJson) {
     for (const [key, val] of Object.entries(row.sub.customLimitsJson)) {
       if (typeof val === "boolean") {
         features[key] = val;
@@ -106,12 +134,12 @@ export async function getOrgEntitlements(
     organizationId,
     organizationStatus: row.orgStatus,
     subscriptionId: row.sub.id,
-    subscriptionStatus: row.sub.status,
-    planId: row.plan.id,
-    planCode: row.plan.code,
-    planVersion: row.plan.version,
-    planDisplayName: row.plan.displayName,
-    billingCycle: row.sub.billingCycle,
+    subscriptionStatus: shouldFallbackToFree && row.sub.status === "TRIALING" ? "EXPIRED" : row.sub.status,
+    planId: effectivePlan.id,
+    planCode: effectivePlan.code,
+    planVersion: effectivePlan.version,
+    planDisplayName: effectivePlan.displayName,
+    billingCycle: shouldFallbackToFree ? "FREE" : row.sub.billingCycle,
     trialEndsAt: row.sub.trialEndsAt,
     currentPeriodEnd: row.sub.currentPeriodEnd,
     limits,

@@ -30,6 +30,13 @@ export async function saveBranchPhoto(params: {
 
   const objectKey = `orgs/${params.organizationId}/branches/${params.branchId}/photos/${crypto.randomUUID()}.${ext}`;
   const buffer = Buffer.from(await params.file.arrayBuffer());
+  const validMagic =
+    (ext === "jpg" && buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) ||
+    (ext === "png" && buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) ||
+    (ext === "webp" && buffer.length >= 12 && buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP");
+  if (!validMagic) {
+    throw new AppError("VALIDATION_ERROR", "Uploaded photo file bytes do not match declared image format", 400);
+  }
   return saveStorageObject({
     objectKey,
     buffer,

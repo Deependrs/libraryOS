@@ -183,6 +183,8 @@ export async function ensureTenantWhatsappWallet(tx: DbClient, organizationId: s
         marketingUsedCount: 0,
         temporaryExtensionCredits: 0,
         temporaryExtensionUntil: null,
+        isPaused: false,
+        pauseReason: null,
         thresholdNotifiedJson: {},
         cycleStartedAt: cycleStart,
         cycleExpiresAt: cycleEnd,
@@ -328,6 +330,7 @@ export async function syncWalletOnSubscriptionChange(
     .set({
       monthlyAllowanceCredits: nextAllowance,
       remainingCredits: Math.max(0, nextRemaining),
+      ...(params.eventType === "TRIAL_EXPIRED_TO_FREE" ? { bonusCredits: 0 } : {}),
       ...(params.eventType === "SUBSCRIPTION_RENEWED" ? { usedCredits: 0, marketingUsedCount: 0, thresholdNotifiedJson: {} } : {}),
       isPaused: false,
       pauseReason: null,
@@ -345,7 +348,7 @@ export async function syncWalletOnSubscriptionChange(
       creditsDelta: delta,
       balanceAfter: Math.max(0, updated.remainingCredits),
       periodKey,
-      idempotencyKey: `sub_sync:${params.eventType}:${params.newPlanCode}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`,
+      idempotencyKey: `sub_sync:${params.eventType}:${params.newPlanCode}:${crypto.randomUUID()}`,
       actorType: params.actorId ? "ADMIN" : "SYSTEM",
       actorId: params.actorId ?? null,
       note: params.note || `Subscription lifecycle ${params.eventType} (${params.newPlanCode})`,
@@ -574,7 +577,7 @@ export async function preflightWhatsappSendCheck(
 
   const optedOut = Boolean(consent?.optedOutAt || pref?.optedOutAt);
   const utilityConsent = Boolean(consent ? consent.utilityOptIn : pref?.whatsappOptIn);
-  const marketingConsent = Boolean(consent ? consent.marketingOptIn : pref?.whatsappOptIn);
+  const marketingConsent = Boolean(consent ? consent.marketingOptIn : false);
 
   if (optedOut || !utilityConsent || (category === "MARKETING" && !marketingConsent)) {
     return {
@@ -605,7 +608,7 @@ export async function preflightWhatsappSendCheck(
       and(
         eq(whatsappMessages.organizationId, params.organizationId),
         gte(whatsappMessages.createdAt, todayStart),
-        sql`${whatsappMessages.deliveryStatus} IN ('SUBMITTED', 'SENT', 'DELIVERED', 'READ')`
+        sql`${whatsappMessages.deliveryStatus} IN ('QUEUED', 'SUBMITTED', 'SENT', 'DELIVERED', 'READ')`
       )
     );
   const [monthlyCountRow] = await tx
@@ -615,7 +618,7 @@ export async function preflightWhatsappSendCheck(
       and(
         eq(whatsappMessages.organizationId, params.organizationId),
         gte(whatsappMessages.createdAt, cycleStart),
-        sql`${whatsappMessages.deliveryStatus} IN ('SUBMITTED', 'SENT', 'DELIVERED', 'READ')`
+        sql`${whatsappMessages.deliveryStatus} IN ('QUEUED', 'SUBMITTED', 'SENT', 'DELIVERED', 'READ')`
       )
     );
 
@@ -788,13 +791,18 @@ export async function processDeliveryBillingUpdate(
   const weight = resolveCreditWeight(category, entitlement.creditWeightsJson);
 
   let nextRemaining = wallet.remainingCredits;
+  const tempExtValid =
+    wallet.temporaryExtensionCredits > 0 &&
+    (!wallet.temporaryExtensionUntil || wallet.temporaryExtensionUntil > new Date());
   let nextTempExt = wallet.temporaryExtensionCredits;
   if (nextRemaining >= weight) {
     nextRemaining -= weight;
-  } else {
+  } else if (tempExtValid) {
     const remainderNeeded = weight - nextRemaining;
     nextRemaining = 0;
     nextTempExt = Math.max(0, nextTempExt - remainderNeeded);
+  } else {
+    nextRemaining = 0;
   }
 
   const nextUsed = wallet.usedCredits + weight;

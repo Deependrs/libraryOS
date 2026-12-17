@@ -6,7 +6,11 @@ import { users, organizations, platformAdmins } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { verifyPassword } from "@/lib/crypto";
 import { normalizePhoneE164 } from "@/lib/phone";
-import { validateOtpProof } from "@/server/auth/otp";
+import { consumeOtpProof, isMobileOtpEnabled } from "@/server/auth/otp";
+import { enforceRateLimit, getClientIp } from "@/server/security/rate-limit";
+
+const DUMMY_ARGON2_HASH =
+  "$argon2id$v=19$m=65536,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 import {
   ADMIN_SESSION_COOKIE_NAME,
   createPlatformAdminSession,
@@ -26,6 +30,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = loginSchema.parse(await req.json());
     const db = getAdminDb();
+    const clientIp = getClientIp(req);
+    await enforceRateLimit({
+      key: `login:${body.portal}:${clientIp}`,
+      maxHits: 30,
+      windowSeconds: 300,
+      message: "Too many login attempts. Please wait 5 minutes.",
+    });
     const ipAddress = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
     const userAgent = req.headers.get("user-agent");
 
@@ -69,10 +80,20 @@ export async function POST(req: NextRequest) {
 
     if (body.otpProof) {
       if (isEmail) {
-        throw new AppError("VALIDATION_ERROR", "Enter a valid mobile number for OTP login", 400);
-      }
-      if (!validateOtpProof("MOBILE_LOGIN", normalizedTarget, body.otpProof)) {
-        throw new AppError("UNAUTHORIZED", "OTP verification expired or invalid", 401);
+        if (!(await consumeOtpProof("EMAIL_LOGIN", normalizedTarget, body.otpProof))) {
+          throw new AppError("UNAUTHORIZED", "Email OTP verification expired or invalid", 401);
+        }
+      } else {
+        if (!isMobileOtpEnabled()) {
+          throw new AppError(
+            "FEATURE_NOT_ENABLED",
+            "Mobile OTP login is disabled. Please sign in with Email OTP or Password.",
+            403
+          );
+        }
+        if (!(await consumeOtpProof("MOBILE_LOGIN", normalizedTarget, body.otpProof))) {
+          throw new AppError("UNAUTHORIZED", "OTP verification expired or invalid", 401);
+        }
       }
     }
 
@@ -89,6 +110,10 @@ export async function POST(req: NextRequest) {
           body.organizationSlug ? eq(organizations.slug, body.organizationSlug) : undefined
         )
       );
+
+    if (candidates.length === 0 && body.password) {
+      await verifyPassword(DUMMY_ARGON2_HASH, body.password).catch(() => false);
+    }
 
     const matching: typeof candidates = [];
     for (const c of candidates) {
@@ -125,7 +150,10 @@ export async function POST(req: NextRequest) {
     await setSessionCookie(sess.rawToken, sess.expiresAt);
     await db
       .update(users)
-      .set({ lastLoginAt: new Date() })
+      .set({
+        lastLoginAt: new Date(),
+        ...(body.otpProof && !chosen.user.mobileVerifiedAt ? { mobileVerifiedAt: new Date() } : {}),
+      })
       .where(eq(users.id, chosen.user.id));
 
     return ok({

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { tenantWhatsappWallets, whatsappAuditLogs } from "@/db/schema";
-import { fail, ok } from "@/lib/api-response";
+import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
 import { ensureTenantWhatsappWallet } from "@/server/whatsapp/wallet";
 
@@ -14,7 +14,10 @@ const killSwitchSchema = z.object({
 
 export async function PATCH(req: NextRequest) {
   try {
-    const ctx = await requireTenantContext({ permission: "whatsapp:send" });
+    const ctx = await requireTenantContext({ permission: "org:settings" });
+    if (!ctx.isOrgOwner) {
+      throw new AppError("FORBIDDEN_ROLE", "Only the library owner can toggle organization-wide WhatsApp kill-switch", 403);
+    }
     const body = killSwitchSchema.parse(await req.json());
 
     const wallet = await withTenant(ctx.organizationId, async (tx) => {

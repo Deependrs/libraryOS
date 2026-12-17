@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { branches, librarySettings, seatCategories } from "@/db/schema";
+import { branches, checkoutOrders, librarySettings, seatCategories, users } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { hmacSha256Hex, timingSafeEqualHex } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
@@ -12,7 +12,8 @@ import { assertAndIncrementQuota } from "@/server/entitlements/engine";
 import { generateRegisteredBranchSeats } from "@/server/seats/service";
 import { recordAuditLog } from "@/server/audit/logger";
 import { normalizeShiftPricing } from "@/lib/shifts";
-import { isGatewayConfigured, verifyRazorpayPaymentSignature } from "@/server/finance/gateways";
+import { normalizeFacilities } from "@/lib/facilities";
+import { fetchRazorpayPayment, isGatewayConfigured, verifyRazorpayPaymentSignature } from "@/server/finance/gateways";
 
 export async function GET() {
   try {
@@ -63,8 +64,16 @@ const createBranchSchema = z.object({
   contactMobile: z.string().min(10),
   declaredCapacity: z.number().int().min(1).max(20000).default(50),
   openingHours: z
-    .record(z.object({ open: z.string(), close: z.string(), is24x7: z.boolean().optional() }))
+    .record(
+      z.object({
+        open: z.string(),
+        close: z.string(),
+        is24x7: z.boolean().optional(),
+        facilities: z.array(z.string()).max(20).optional(),
+      })
+    )
     .optional(),
+  facilities: z.array(z.string().trim().max(40)).max(20).optional(),
   demoEnabled: z.boolean().optional(),
   demoIsFree: z.boolean().optional(),
   demoFeePaise: z.number().int().min(0).max(500000).optional(),
@@ -132,6 +141,10 @@ export async function POST(req: NextRequest) {
     const contactMobileE164 = normalizePhoneE164(body.contactMobile);
 
     let verifiedPaymentRef = "";
+    let checkoutOrderIdToConsume = "";
+    let checkoutGatewayPaymentId = "";
+    const BRANCH_REG_TOTAL_PAISE = 58882;
+
     if (body.paymentVerification.provider === "RAZORPAY") {
       const okSig = verifyRazorpayPaymentSignature({
         orderId: body.paymentVerification.gatewayOrderId,
@@ -141,6 +154,20 @@ export async function POST(req: NextRequest) {
       if (!okSig) {
         throw new AppError("UNAUTHORIZED", "Branch payment signature verification failed.", 401);
       }
+      const rpPayment = await fetchRazorpayPayment(body.paymentVerification.gatewayPaymentId);
+      if (
+        rpPayment.orderId !== body.paymentVerification.gatewayOrderId ||
+        rpPayment.amountPaise !== BRANCH_REG_TOTAL_PAISE ||
+        (rpPayment.status !== "captured" && rpPayment.status !== "authorized")
+      ) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Razorpay branch payment failed amount or order verification.",
+          402
+        );
+      }
+      checkoutOrderIdToConsume = body.paymentVerification.gatewayOrderId;
+      checkoutGatewayPaymentId = body.paymentVerification.gatewayPaymentId;
       verifiedPaymentRef = body.paymentVerification.gatewayPaymentId;
     } else {
       const env = getEnv();
@@ -158,17 +185,66 @@ export async function POST(req: NextRequest) {
         checkoutToken: body.paymentVerification.checkoutToken,
         checkoutProof: body.paymentVerification.checkoutProof,
       });
-      if (paidPaise <= 0) {
+      if (paidPaise !== BRANCH_REG_TOTAL_PAISE) {
         throw new AppError(
           "PAYMENT_PENDING",
           "Valid branch registration payment proof is required.",
           402
         );
       }
+      checkoutOrderIdToConsume = body.paymentVerification.checkoutToken;
+      checkoutGatewayPaymentId = body.paymentVerification.checkoutToken;
       verifiedPaymentRef = `${body.paymentVerification.checkoutToken}:${body.paymentVerification.transactionRef}`;
     }
 
     const created = await withTenant(ctx.organizationId, async (tx) => {
+      const now = new Date();
+      const [chk] = await tx
+        .select()
+        .from(checkoutOrders)
+        .where(
+          and(
+            eq(checkoutOrders.organizationId, ctx.organizationId),
+            eq(checkoutOrders.gatewayOrderId, checkoutOrderIdToConsume)
+          )
+        )
+        .for("update")
+        .limit(1);
+
+      if (
+        !chk ||
+        chk.purpose !== "BRANCH_REGISTRATION" ||
+        chk.status !== "CREATED" ||
+        chk.expiresAt <= now ||
+        chk.amountPaise !== BRANCH_REG_TOTAL_PAISE
+      ) {
+        throw new AppError("PAYMENT_PENDING", "Branch registration checkout order is invalid or already consumed.", 402);
+      }
+      const metaCode = String((chk.metadata as Record<string, unknown>)?.branchCode ?? "");
+      if (metaCode && metaCode !== upperCode) {
+        throw new AppError("VALIDATION_ERROR", "Branch checkout order code mismatch.", 402);
+      }
+
+      if (body.managerUserId) {
+        const [mgr] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.id, body.managerUserId), eq(users.organizationId, ctx.organizationId)))
+          .limit(1);
+        if (!mgr) {
+          throw new AppError("VALIDATION_ERROR", "Selected manager user does not belong to your organization", 400);
+        }
+      }
+
+      await tx
+        .update(checkoutOrders)
+        .set({
+          status: "CONSUMED",
+          gatewayPaymentId: checkoutGatewayPaymentId,
+          consumedAt: now,
+        })
+        .where(eq(checkoutOrders.id, chk.id));
+
       await assertAndIncrementQuota(tx, ctx.organizationId, "branches", 1);
 
       const [branch] = await tx
@@ -184,7 +260,19 @@ export async function POST(req: NextRequest) {
           pinCode: body.pinCode,
           contactMobileE164,
           declaredCapacity: body.declaredCapacity,
-          openingHours: body.openingHours ?? { mon_sun: { open: "06:00", close: "23:00" } },
+          openingHours: (() => {
+            const baseHours = body.openingHours ?? { mon_sun: { open: "06:00", close: "23:00" } };
+            const normalizedFac = normalizeFacilities(body.facilities ?? baseHours.mon_sun?.facilities);
+            return {
+              ...baseHours,
+              mon_sun: {
+                open: baseHours.mon_sun?.open ?? "06:00",
+                close: baseHours.mon_sun?.close ?? "23:00",
+                is24x7: baseHours.mon_sun?.is24x7 ?? false,
+                facilities: normalizedFac,
+              },
+            };
+          })(),
           demoEnabled: body.demoEnabled ?? false,
           demoIsFree: body.demoIsFree ?? true,
           demoFeePaise: (body.demoIsFree ?? true) ? 0 : (body.demoFeePaise ?? 0),

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { getAdminDb, withTenant } from "@/db/client";
 import {
   backgroundJobs,
@@ -530,18 +530,37 @@ export async function processWhatsappWebhookEvents(params: {
 }) {
   const env = getEnv();
   const adapter = getWhatsappProviderAdapter(params.providerType);
-  const secret =
+  const db = getAdminDb();
+  let secret =
     params.overrideSecret ??
     (params.providerType === "APPROVED_BSP" ? env.BSP_WEBHOOK_SECRET : env.META_WA_APP_SECRET);
 
-  let signatureValid = true;
+  if (!secret && params.overrideSecret === undefined) {
+    const [providerAcct] = await db
+      .select({ webhookSecretEnc: whatsappProviderAccounts.webhookSecretEnc })
+      .from(whatsappProviderAccounts)
+      .where(
+        and(
+          eq(whatsappProviderAccounts.providerType, params.providerType),
+          eq(whatsappProviderAccounts.status, "ACTIVE")
+        )
+      )
+      .orderBy(desc(whatsappProviderAccounts.isDefault))
+      .limit(1);
+    if (providerAcct?.webhookSecretEnc) {
+      secret = decryptSecret(providerAcct.webhookSecretEnc, "platform-whatsapp-provider");
+    }
+  }
+
+  let signatureValid = false;
   if (secret) {
     signatureValid = adapter.verifyWebhookSignature(params.rawBody, params.headerSignature, secret);
+  } else if (params.overrideSecret !== undefined && env.NODE_ENV === "test") {
+    signatureValid = true;
   }
 
   const parsedJson = JSON.parse(params.rawBody) as Record<string, unknown>;
   const { statuses, inboundMessages } = adapter.parseWebhookPayload(parsedJson);
-  const db = getAdminDb();
 
   if (!signatureValid) {
     await db
@@ -552,7 +571,7 @@ export async function processWhatsappWebhookEvents(params: {
         eventStatus: "INVALID_SIGNATURE",
         signatureValid: false,
         rawPayload: parsedJson,
-        processingError: "Invalid webhook HMAC signature",
+        processingError: secret ? "Invalid webhook HMAC signature" : "Webhook secret not configured",
       })
       .onConflictDoNothing();
     throw new AppError("UNAUTHORIZED", "Invalid WhatsApp webhook signature", 401);
@@ -585,17 +604,25 @@ export async function processWhatsappWebhookEvents(params: {
     }
 
     const evtRow = insertedEvt[0];
-    const settleRes = await db.transaction((tx) =>
-      processDeliveryBillingUpdate(tx, {
-        metaMessageId: st.metaMessageId,
-        status: st.status,
-        eventTimestamp: st.timestamp,
-        errorCode: st.errorCode,
-        errorMessage: st.errorMessage,
-        providerBillable: st.billable,
-        pricingCategory: st.pricingCategory,
-      })
-    );
+    const [msgTarget] = await db
+      .select({ organizationId: whatsappMessages.organizationId })
+      .from(whatsappMessages)
+      .where(eq(whatsappMessages.metaMessageId, st.metaMessageId))
+      .limit(1);
+
+    const settleRes = msgTarget
+      ? await withTenant(msgTarget.organizationId, (tx) =>
+          processDeliveryBillingUpdate(tx, {
+            metaMessageId: st.metaMessageId,
+            status: st.status,
+            eventTimestamp: st.timestamp,
+            errorCode: st.errorCode,
+            errorMessage: st.errorMessage,
+            providerBillable: st.billable,
+            pricingCategory: st.pricingCategory,
+          })
+        )
+      : { found: false, billed: false };
 
     if (settleRes.found) updatedStatuses += 1;
     if (settleRes.billed) billedCount += 1;
@@ -613,10 +640,15 @@ export async function processWhatsappWebhookEvents(params: {
       const matchedStudents = await db
         .select({ id: students.id, organizationId: students.organizationId })
         .from(students)
-        .where(eq(students.mobileE164, e164));
+        .where(
+          and(
+            isNull(students.deletedAt),
+            or(eq(students.mobileE164, e164), eq(students.whatsappE164, e164))
+          )
+        );
 
       for (const s of matchedStudents) {
-        await db.transaction(async (tx) => {
+        await withTenant(s.organizationId, async (tx) => {
           await tx
             .update(notificationPreferences)
             .set({

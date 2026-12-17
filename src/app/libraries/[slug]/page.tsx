@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -21,6 +22,9 @@ import {
 } from "lucide-react";
 import { formatOpeningHoursLabel, isBranch24x7, type OpeningHoursMap } from "@/lib/timing";
 import { getEnabledShiftOptions, type ShiftPricingMap } from "@/lib/shifts";
+import { FacilityBadges } from "@/components/facilities/FacilityUI";
+import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
+import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
 
 interface BranchPhoto {
   id: string;
@@ -40,6 +44,7 @@ interface BranchDetail {
   totalSeats: number;
   availableSeats: number;
   openingHours?: OpeningHoursMap;
+  facilities?: string[];
   demoEnabled?: boolean;
   demoIsFree?: boolean;
   demoFeePaise?: number;
@@ -65,15 +70,17 @@ export default function LibraryDetailPage() {
     termsAndConditions: string;
   } | null>(null);
   const [branches, setBranches] = useState<BranchDetail[]>([]);
-  const [activeOffers, setActiveOffers] = useState<Array<{
-    id: string;
-    title: string;
-    description: string | null;
-    promoCode: string | null;
-    discountType: "PERCENTAGE" | "FLAT_PAISE";
-    discountValue: number;
-    validUntil: string;
-  }>>([]);
+  const [activeOffers, setActiveOffers] = useState<
+    Array<{
+      id: string;
+      title: string;
+      description: string | null;
+      promoCode: string | null;
+      discountType: "PERCENTAGE" | "FLAT_PAISE";
+      discountValue: number;
+      validUntil: string;
+    }>
+  >([]);
   const [galleryModalPhotos, setGalleryModalPhotos] = useState<BranchPhoto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +102,8 @@ export default function LibraryDetailPage() {
           setBranches(matched.length > 0 ? matched : allBranches);
           setActiveOffers(j.data.activeOffers ?? []);
         }
-      });
+      })
+      .catch(() => setError("Unable to load library details right now."));
   }, [params.slug]);
 
   const fmtInr = (paise: number | null) =>
@@ -109,12 +117,13 @@ export default function LibraryDetailPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center airbnb-shadow max-w-md w-full">
-          <p className="text-sm font-medium text-rose-600">{error}</p>
+      <div className="relative min-h-screen bg-[#F7F7F5] flex items-center justify-center p-6">
+        <SculpturalWhiteBackdrop mode="subtle" />
+        <div className="relative z-10 rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-8 text-center shadow-[0_24px_60px_-32px_rgba(23,26,35,0.16)] max-w-md w-full">
+          <p className="text-sm font-semibold text-[#F18B82]">{error}</p>
           <Link
             href="/libraries"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white"
+            className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#171A23] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#365CFF] transition"
           >
             <ArrowLeft className="h-4 w-4" /> Back to Libraries
           </Link>
@@ -125,11 +134,12 @@ export default function LibraryDetailPage() {
 
   if (!library) {
     return (
-      <div className="min-h-screen bg-white p-8">
-        <div className="mx-auto max-w-6xl space-y-6 animate-pulse">
-          <div className="h-6 w-40 rounded bg-slate-200" />
-          <div className="h-10 w-80 rounded bg-slate-200" />
-          <div className="h-96 rounded-3xl bg-slate-100" />
+      <div className="relative min-h-screen bg-[#F7F7F5] p-6 sm:p-8">
+        <SculpturalWhiteBackdrop mode="rich" />
+        <div className="relative z-10 mx-auto max-w-6xl space-y-6 animate-pulse pt-8">
+          <div className="h-7 w-40 rounded-full bg-[#E8E8E6]" />
+          <div className="h-11 w-80 rounded-2xl bg-[#E8E8E6]" />
+          <div className="h-80 rounded-[2rem] bg-[#FFFFFF] border border-[#E5E5E2]" />
         </div>
       </div>
     );
@@ -145,474 +155,493 @@ export default function LibraryDetailPage() {
   const totalSeats = branches.reduce((acc, b) => acc + b.totalSeats, 0);
 
   return (
-    <div className="min-h-screen bg-white text-slate-900">
-      {/* Sticky Airbnb Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 sm:px-6 py-3.5">
-          <Link
-            href="/libraries"
-            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to Directory
-          </Link>
+    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23]">
+      <SculpturalWhiteBackdrop mode="rich" />
 
-          <div className="flex items-center gap-3">
-            <Link
-              href="/student/login"
-              className="hidden sm:inline-block rounded-full px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              Student Login
-            </Link>
-            <Link
-              href={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FF385C] to-[#E61E4D] px-5 py-2 text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition"
-            >
-              Join / Book Seat
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      </header>
+      <div className="relative z-10 flex min-h-screen flex-col">
+        <SculpturalHeader
+          backHref="/libraries"
+          backLabel="Back to Directory"
+          rightSecondaryHref="/student/login"
+          rightSecondaryLabel="Student Login"
+          rightPrimaryHref={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+          rightPrimaryLabel="Join This Library"
+        />
 
-      <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-8">
-        {/* Listing Title Block */}
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-rose-50 border border-rose-200 px-3 py-1 text-xs font-bold text-[#E31C5F]">
-              {library.category.replace("_", " ")}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-800">
-              <ShieldCheck className="h-3.5 w-3.5" /> Verified Reading Room
-            </span>
-            {primaryBranch && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
-                  isBranch24x7(primaryBranch.openingHours)
-                    ? "bg-blue-50 border border-blue-200 text-blue-800"
-                    : "bg-slate-100 text-slate-700"
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
+          {/* Editorial Title Block */}
+          <section className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF]/90 backdrop-blur-xl p-6 sm:p-8 shadow-[0_20px_50px_-30px_rgba(23,26,35,0.14)] space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-[#E5E5E2] bg-[#F0F0EE] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#365CFF]">
+                {library.category.replace("_", " ")}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 text-xs font-semibold text-[#171A23]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#365CFF]" /> Verified Reading Room
+              </span>
+              {primaryBranch && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                    isBranch24x7(primaryBranch.openingHours)
+                      ? "border-[#365CFF]/30 bg-[#365CFF]/8 text-[#365CFF]"
+                      : "border-[#E5E5E2] bg-[#F7F7F5] text-[#646A75]"
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  {formatOpeningHoursLabel(primaryBranch.openingHours)}
+                </span>
+              )}
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight text-[#171A23] leading-tight">
+              {library.name}
+            </h1>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#646A75]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#171A23]">
+                <MapPin className="h-4 w-4 text-[#365CFF]" />
+                {library.city}, {library.state}
+              </span>
+              <span aria-hidden="true" className="text-[#8A9099]">•</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#171A23]">
+                <span className="h-2 w-2 rounded-full bg-[#C9EA45] ring-1 ring-[#171A23]/15" />
+                {totalAvailable} seats currently open out of {totalSeats}
+              </span>
+            </div>
+          </section>
+
+          {/* Editorial Photo Bento Gallery */}
+          {allPhotos.length > 0 ? (
+            <section className="relative">
+              <div
+                className={`grid gap-3 h-72 sm:h-[420px] overflow-hidden rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-2 shadow-[0_20px_50px_-30px_rgba(23,26,35,0.16)] ${
+                  allPhotos.length === 1
+                    ? "grid-cols-1"
+                    : allPhotos.length === 2
+                      ? "grid-cols-1 sm:grid-cols-2"
+                      : allPhotos.length === 3
+                        ? "grid-cols-1 sm:grid-cols-2 sm:grid-rows-2"
+                        : "grid-cols-1 sm:grid-cols-4 sm:grid-rows-2"
                 }`}
               >
-                <Clock className="h-3.5 w-3.5" />
-                {formatOpeningHoursLabel(primaryBranch.openingHours)}
-              </span>
-            )}
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setGalleryModalPhotos(allPhotos)}
+                  className={`relative h-full w-full overflow-hidden rounded-[1.4rem] group text-left ${
+                    allPhotos.length === 3
+                      ? "sm:row-span-2"
+                      : allPhotos.length >= 4
+                        ? "sm:col-span-2 sm:row-span-2"
+                        : ""
+                  }`}
+                >
+                  <Image
+                    src={allPhotos[0].url}
+                    alt={allPhotos[0].caption}
+                    fill
+                    sizes="(max-width: 640px) 100vw, 60vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#171A23]/80 via-[#171A23]/30 to-transparent p-4">
+                    <span className="inline-block rounded-full bg-white/25 backdrop-blur px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                      {allPhotos[0].category.replace("_", " ")}
+                    </span>
+                    <div className="mt-1.5 text-sm font-bold text-white">{allPhotos[0].caption}</div>
+                  </div>
+                </button>
 
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-            {library.name}
-          </h1>
-          <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <MapPin className="h-4 w-4 text-[#FF385C]" />
-              {library.city}, {library.state}
-            </span>
-            <span>•</span>
-            <span className="font-semibold text-emerald-700">
-              {totalAvailable} seats currently open out of {totalSeats}
-            </span>
-          </div>
-        </section>
+                {allPhotos.slice(1, 5).map((photo, idx) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setGalleryModalPhotos(allPhotos)}
+                    className={`relative hidden sm:block h-full w-full overflow-hidden rounded-[1.4rem] group text-left ${
+                      allPhotos.length === 4 && idx === 0 ? "sm:col-span-2" : ""
+                    }`}
+                  >
+                    <Image
+                      src={photo.url}
+                      alt={photo.caption}
+                      fill
+                      sizes="(max-width: 640px) 50vw, 25vw"
+                      className="object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#171A23]/80 to-transparent p-3">
+                      <span className="text-[10px] font-bold uppercase text-[#C9EA45]">
+                        {photo.category.replace("_", " ")}
+                      </span>
+                      <div className="text-xs font-semibold text-white truncate">
+                        {photo.caption}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
 
-        {/* Adaptive Airbnb Photo Bento Gallery */}
-        {allPhotos.length > 0 ? (
-          <section className="relative">
-            <div
-              className={`grid gap-2.5 h-72 sm:h-[420px] overflow-hidden rounded-3xl ${
-                allPhotos.length === 1
-                  ? "grid-cols-1"
-                  : allPhotos.length === 2
-                    ? "grid-cols-1 sm:grid-cols-2"
-                    : allPhotos.length === 3
-                      ? "grid-cols-1 sm:grid-cols-2 sm:grid-rows-2"
-                      : "grid-cols-1 sm:grid-cols-4 sm:grid-rows-2"
-              }`}
-            >
               <button
                 type="button"
                 onClick={() => setGalleryModalPhotos(allPhotos)}
-                className={`relative h-full w-full overflow-hidden group text-left ${
-                  allPhotos.length === 3
-                    ? "sm:row-span-2"
-                    : allPhotos.length >= 4
-                      ? "sm:col-span-2 sm:row-span-2"
-                      : ""
-                }`}
+                className="mt-3 sm:mt-0 sm:absolute sm:bottom-5 sm:right-5 inline-flex items-center gap-2 rounded-full border border-[#E5E5E2] bg-[#FFFFFF]/95 backdrop-blur px-4 py-2 text-xs font-bold text-[#171A23] shadow-md hover:bg-[#F7F7F5] transition"
               >
-                <img
-                  src={allPhotos[0].url}
-                  alt={allPhotos[0].caption}
-                  className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-4">
-                  <span className="inline-block rounded-full bg-white/25 backdrop-blur px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
-                    {allPhotos[0].category.replace("_", " ")}
-                  </span>
-                  <div className="mt-1.5 text-sm font-bold text-white">{allPhotos[0].caption}</div>
-                </div>
+                <Grid2x2 className="h-3.5 w-3.5 text-[#365CFF]" />
+                Show all {allPhotos.length} photos
               </button>
-
-              {allPhotos.slice(1, 5).map((photo, idx) => (
-                <button
-                  key={photo.id}
-                  type="button"
-                  onClick={() => setGalleryModalPhotos(allPhotos)}
-                  className={`relative hidden sm:block h-full w-full overflow-hidden group text-left ${
-                    allPhotos.length === 4 && idx === 0 ? "sm:col-span-2" : ""
-                  }`}
-                >
-                  <img
-                    src={photo.url}
-                    alt={photo.caption}
-                    className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+            </section>
+          ) : (
+            <section className="relative overflow-hidden rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-2 shadow-[0_20px_50px_-30px_rgba(23,26,35,0.16)]">
+              <div className="grid grid-cols-1 sm:grid-cols-4 sm:grid-rows-2 gap-2 h-[280px] sm:h-[360px] rounded-[1.45rem] overflow-hidden">
+                <div className="relative sm:col-span-2 sm:row-span-2 overflow-hidden">
+                  <Image
+                    src="/images/libraries/hero-study-hall.jpg"
+                    alt="Study hall interior preview"
+                    fill
+                    sizes="(max-width: 640px) 100vw, 50vw"
+                    className="object-cover"
                   />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3">
-                    <span className="text-[10px] font-bold uppercase text-rose-200">
-                      {photo.category.replace("_", " ")}
-                    </span>
-                    <div className="text-xs font-semibold text-white truncate">{photo.caption}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setGalleryModalPhotos(allPhotos)}
-              className="mt-3 sm:mt-0 sm:absolute sm:bottom-4 sm:right-4 inline-flex items-center gap-2 rounded-xl border border-slate-900/15 bg-white/95 backdrop-blur px-4 py-2 text-xs font-bold text-slate-900 shadow-md hover:bg-white transition"
-            >
-              <Grid2x2 className="h-3.5 w-3.5" />
-              Show all {allPhotos.length} photos (Exterior, Rooms, Lunch Space)
-            </button>
-          </section>
-        ) : (
-          <section className="relative overflow-hidden rounded-3xl border border-slate-200 bg-slate-900">
-            <div className="grid grid-cols-1 sm:grid-cols-4 sm:grid-rows-2 gap-1.5 h-[300px] sm:h-[360px]">
-              <div className="relative sm:col-span-2 sm:row-span-2 overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/libraries/hero-study-hall.jpg"
-                  alt="Study hall interior preview"
-                  className="h-full w-full object-cover opacity-90"
-                />
-              </div>
-              <div className="relative hidden sm:block overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/libraries/study-cabins.jpg"
-                  alt="Study cabin preview"
-                  className="h-full w-full object-cover opacity-90"
-                />
-              </div>
-              <div className="relative hidden sm:block overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/libraries/open-reading-lounge.jpg"
-                  alt="Open reading hall preview"
-                  className="h-full w-full object-cover opacity-90"
-                />
-              </div>
-              <div className="relative hidden sm:col-span-2 sm:block overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/libraries/cafe-break-zone.jpg"
-                  alt="Tea and lunch break zone preview"
-                  className="h-full w-full object-cover opacity-90"
-                />
-              </div>
-            </div>
-            <div className="absolute bottom-3 left-3 right-3 sm:right-auto inline-flex items-center gap-2 rounded-full bg-slate-950/75 backdrop-blur px-3.5 py-1.5 text-xs font-semibold text-white">
-              <Camera className="h-3.5 w-3.5 text-[#16A6A1]" />
-              Architectural Space Preview — Owner custom photos not uploaded yet
-            </div>
-          </section>
-        )}
-
-        {/* Airbnb 2-Column Content + Sticky Booking Summary */}
-        <div className="grid gap-8 lg:grid-cols-12 items-start">
-          {/* Left 8 Columns: Offers, Branches, Seat Map, House Rules */}
-          <div className="lg:col-span-8 min-w-0 space-y-8">
-            {/* OYO-Style Active Offers */}
-            {activeOffers.length > 0 && (
-              <section className="rounded-3xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-orange-50/70 to-rose-50/60 p-5 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-900">
-                  <Sparkles className="h-4 w-4 text-[#FF385C]" />
-                  Special Offers for New Students
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {activeOffers.map((off) => (
-                    <div
-                      key={off.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-amber-400 bg-white p-3.5 shadow-2xs"
-                    >
-                      <div>
-                        <div className="text-sm font-extrabold text-slate-900">
-                          {off.title} (
-                          {off.discountType === "PERCENTAGE"
-                            ? `${off.discountValue}% OFF`
-                            : `₹${Math.round(off.discountValue / 100)} OFF`}
-                          )
-                        </div>
-                        {off.description && (
-                          <div className="mt-0.5 text-xs text-slate-600">{off.description}</div>
-                        )}
-                        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
-                          {off.promoCode && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono font-bold text-amber-950">
-                              {off.promoCode}
-                            </span>
-                          )}
-                          <span>Valid till {off.validUntil}</span>
-                        </div>
-                      </div>
-                      <Link
-                        href={`/libraries/${library.slug}/join${off.promoCode ? `?promo=${off.promoCode}` : ""}`}
-                        className="shrink-0 rounded-full bg-[#FF385C] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#E61E4D] transition"
-                      >
-                        Claim Offer
-                      </Link>
-                    </div>
-                  ))}
+                <div className="relative hidden sm:block overflow-hidden">
+                  <Image
+                    src="/images/libraries/study-cabins.jpg"
+                    alt="Study cabin preview"
+                    fill
+                    sizes="25vw"
+                    className="object-cover"
+                  />
                 </div>
-              </section>
-            )}
+                <div className="relative hidden sm:block overflow-hidden">
+                  <Image
+                    src="/images/libraries/open-reading-lounge.jpg"
+                    alt="Open reading hall preview"
+                    fill
+                    sizes="25vw"
+                    className="object-cover"
+                  />
+                </div>
+                <div className="relative hidden sm:col-span-2 sm:block overflow-hidden">
+                  <Image
+                    src="/images/libraries/cafe-break-zone.jpg"
+                    alt="Tea and lunch break zone preview"
+                    fill
+                    sizes="50vw"
+                    className="object-cover"
+                  />
+                </div>
+              </div>
+              <div className="mt-2.5 flex items-center gap-2 px-3 pb-1 text-xs font-semibold text-[#646A75]">
+                <Camera className="h-3.5 w-3.5 text-[#365CFF] shrink-0" />
+                Space Preview — Owner custom hall photos will appear here once uploaded
+              </div>
+            </section>
+          )}
 
-            {/* Branches + Pricing + Interactive Floorplan Seat Map */}
-            <div className="space-y-6">
-              {branches.map((b) => (
-                <section
-                  key={b.id}
-                  className="rounded-3xl border border-slate-200 bg-white p-6 space-y-6 airbnb-card-shadow"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
-                    <div>
-                      <h2 className="text-xl font-extrabold text-slate-900">{b.name}</h2>
-                      <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-600">
-                        <MapPin className="h-4 w-4 text-slate-400" />
-                        {b.addressLine}
-                        {b.areaLandmark ? `, ${b.areaLandmark}` : ""}, {b.city} - {b.pinCode}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                          isBranch24x7(b.openingHours)
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-slate-100 text-slate-800"
-                        }`}
-                      >
-                        <Clock className="h-3.5 w-3.5" />
-                        {formatOpeningHoursLabel(b.openingHours)}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                        <Armchair className="h-3.5 w-3.5" />
-                        {b.availableSeats} Available / {b.totalSeats} Total Seats
-                      </span>
-                      {b.demoEnabled && (
-                        <Link
-                          href={`/libraries/${library.slug}/demo?branchId=${b.id}`}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
-                            b.demoIsFree
-                              ? "bg-violet-100 text-violet-900 hover:bg-violet-200"
-                              : "bg-amber-100 text-amber-900 hover:bg-amber-200"
-                          }`}
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          {b.demoIsFree
-                            ? `Book Free Demo (${b.demoDurationDays ?? 1}d)`
-                            : `Book Demo: ₹${Math.round(Number(b.demoFeePaise ?? 0) / 100)} (${b.demoDurationDays ?? 1}d)`}
-                        </Link>
-                      )}
-                    </div>
+          {/* Main 2-Column Details + Sticky Booking Surface */}
+          <div className="grid gap-8 lg:grid-cols-12 items-start">
+            <div className="lg:col-span-8 min-w-0 space-y-6">
+              {/* Active Offers */}
+              {activeOffers.length > 0 && (
+                <section className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 shadow-[0_14px_34px_-22px_rgba(23,26,35,0.12)] space-y-4">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#365CFF]">
+                    <Sparkles className="h-4 w-4 text-[#7551E8]" />
+                    Active Offers for New Members
                   </div>
-
-                  {/* OYO Tariff Cards */}
                   <div className="grid gap-3 sm:grid-cols-2">
-                    {b.categories.map((c) => (
+                    {activeOffers.map((off) => (
                       <div
-                        key={c.id}
-                        className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 flex items-center justify-between"
+                        key={off.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4"
                       >
-                        <div>
-                          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                            {c.isReservedType ? "Reserved Seat" : "Non-Reserved Seat"}
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-[#171A23]">
+                            {off.title} (
+                            {off.discountType === "PERCENTAGE"
+                              ? `${off.discountValue}% OFF`
+                              : `₹${Math.round(off.discountValue / 100)} OFF`}
+                            )
                           </div>
-                          <div className="text-xs text-slate-600 mt-0.5">{c.name}</div>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-2xl font-extrabold text-slate-900">
-                            {fmtInr(c.defaultMonthlyFeePaise)}
-                          </div>
-                          {c.defaultMonthlyFeePaise !== null && (
-                            <div className="text-[11px] font-medium text-slate-500">per month</div>
+                          {off.description && (
+                            <div className="mt-0.5 text-xs text-[#646A75]">{off.description}</div>
                           )}
+                          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#646A75]">
+                            {off.promoCode && (
+                              <span className="rounded-md border border-[#E5E5E2] bg-[#FFFFFF] px-2 py-0.5 font-mono font-bold text-[#171A23]">
+                                {off.promoCode}
+                              </span>
+                            )}
+                            <span>Valid till {off.validUntil}</span>
+                          </div>
                         </div>
+                        <Link
+                          href={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}${off.promoCode ? `${primaryBranch ? "&" : "?"}promo=${off.promoCode}` : ""}`}
+                          className="shrink-0 rounded-full bg-[#365CFF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2a4de0] transition"
+                        >
+                          Claim Offer
+                        </Link>
                       </div>
                     ))}
                   </div>
-
-                  {/* Study Shifts Pricing (Full Time, Half Time, Morning, Evening, Night) */}
-                  {(() => {
-                    const shifts = getEnabledShiftOptions(b.shiftPricing);
-                    if (shifts.length === 0) return null;
-                    return (
-                      <div className="space-y-2.5">
-                        <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                          Study Shifts &amp; Monthly Fees (Tap to Join)
-                        </div>
-                        <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-3 md:grid-cols-5">
-                          {shifts.map((sh) => (
-                            <Link
-                              key={sh.code}
-                              href={`/libraries/${library.slug}/join?branchId=${b.id}&shift=${sh.code}`}
-                              className="rounded-2xl border border-slate-200 bg-white p-3 hover:border-[#FF385C] hover:bg-rose-50/40 transition"
-                            >
-                              <div className="text-xs font-bold text-slate-800">{sh.label}</div>
-                              <div className="mt-1 text-base font-extrabold text-slate-900">
-                                {fmtInr(sh.feePaise)}
-                                <span className="text-[10px] font-medium text-slate-500">/mo</span>
-                              </div>
-                            </Link>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })()}
                 </section>
-              ))}
-            </div>
-
-            {/* House Rules / Library Terms & Conditions */}
-            <section className="rounded-3xl border border-amber-200 bg-amber-50/70 p-6">
-              <h3 className="flex items-center gap-2 text-base font-extrabold text-amber-950">
-                <ShieldAlert className="h-5 w-5 text-amber-700" />
-                House Rules &amp; Library Terms &amp; Conditions
-              </h3>
-              <pre className="mt-3 whitespace-pre-wrap font-sans text-xs sm:text-sm text-amber-900 leading-relaxed">
-                {library.termsAndConditions}
-              </pre>
-              <div className="mt-4 flex items-center gap-2 rounded-2xl bg-white/80 border border-emerald-200 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                Students can submit Membership Extension or Renewal Grace requests with reason from their
-                portal for owner approval.
-              </div>
-            </section>
-          </div>
-
-          {/* Right 4 Columns: Sticky Airbnb/OYO Booking Card */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-24">
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 airbnb-shadow space-y-5">
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Monthly Membership
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className="text-3xl font-extrabold text-slate-900">
-                    {startingPrice !== null ? fmtInr(startingPrice) : "Ask Desk"}
-                  </span>
-                  {startingPrice !== null && (
-                    <span className="text-sm text-slate-500 font-medium">/ month starting</span>
-                  )}
-                </div>
-              </div>
-
-              {primaryBranch && (
-                <div className="rounded-2xl border border-slate-200 divide-y divide-slate-200 text-xs">
-                  <div className="flex items-center justify-between p-3">
-                    <span className="font-semibold text-slate-600">Opening Hours</span>
-                    <span className="font-bold text-slate-900">
-                      {formatOpeningHoursLabel(primaryBranch.openingHours)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-3">
-                    <span className="font-semibold text-slate-600">Seats Open</span>
-                    <span className="font-bold text-emerald-700">
-                      {totalAvailable} of {totalSeats} available
-                    </span>
-                  </div>
-                  {activeOffers[0] && (
-                    <div className="flex items-center justify-between p-3 bg-amber-50/70">
-                      <span className="inline-flex items-center gap-1 font-bold text-amber-900">
-                        <Tag className="h-3.5 w-3.5" /> Active Deal
-                      </span>
-                      <span className="font-mono font-extrabold text-amber-950">
-                        {activeOffers[0].promoCode || activeOffers[0].title}
-                      </span>
-                    </div>
-                  )}
-                </div>
               )}
 
-              <Link
-                href={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF385C] to-[#E61E4D] py-3.5 text-sm font-extrabold text-white shadow-md hover:opacity-95 transition"
-              >
-                Join / Register as Student
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-
-              <Link
-                href={`/libraries/${library.slug}/onboard${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-slate-50 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 transition"
-              >
-                Visitor Onboarding / Enquire First
-              </Link>
-
-              {branches.some((b) => b.demoEnabled) && (() => {
-                const demoB = branches.find((b) => b.demoEnabled)!;
-                return (
-                  <Link
-                    href={`/libraries/${library.slug}/demo?branchId=${demoB.id}`}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-slate-900 bg-white py-3 text-sm font-extrabold text-slate-900 hover:bg-slate-50 transition"
+              {/* Branches, Categories & Shifts */}
+              <div className="space-y-6">
+                {branches.map((b) => (
+                  <section
+                    key={b.id}
+                    className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 sm:p-7 space-y-6 shadow-[0_14px_36px_-24px_rgba(23,26,35,0.14)]"
                   >
-                    <Sparkles className="h-4 w-4 text-violet-600" />
-                    {demoB.demoIsFree
-                      ? `Book Free Demo (${demoB.demoDurationDays ?? 1} Day)`
-                      : `Book Demo Pass (₹${Math.round(Number(demoB.demoFeePaise ?? 0) / 100)})`}
-                  </Link>
-                );
-              })()}
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#E5E5E2]">
+                      <div>
+                        <h2 className="text-xl font-extrabold text-[#171A23]">{b.name}</h2>
+                        <p className="mt-1 flex items-center gap-1.5 text-xs text-[#646A75]">
+                          <MapPin className="h-4 w-4 text-[#8A9099] shrink-0" />
+                          <span>
+                            {b.addressLine}
+                            {b.areaLandmark ? `, ${b.areaLandmark}` : ""}, {b.city} - {b.pinCode}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                            isBranch24x7(b.openingHours)
+                              ? "border-[#365CFF]/30 bg-[#365CFF]/8 text-[#365CFF]"
+                              : "border-[#E5E5E2] bg-[#F7F7F5] text-[#171A23]"
+                          }`}
+                        >
+                          <Clock className="h-3.5 w-3.5" />
+                          {formatOpeningHoursLabel(b.openingHours)}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 text-xs font-semibold text-[#171A23]">
+                          <Armchair className="h-3.5 w-3.5 text-[#365CFF]" />
+                          {b.availableSeats} Available / {b.totalSeats} Seats
+                        </span>
+                        {b.demoEnabled && (
+                          <Link
+                            href={`/libraries/${library.slug}/demo?branchId=${b.id}`}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#7551E8]/30 bg-[#7551E8]/10 px-3 py-1 text-xs font-bold text-[#7551E8] hover:bg-[#7551E8]/15 transition"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {b.demoIsFree
+                              ? `Book Free Demo (${b.demoDurationDays ?? 1}d)`
+                              : `Book Demo: ₹${Math.round(Number(b.demoFeePaise ?? 0) / 100)} (${b.demoDurationDays ?? 1}d)`}
+                          </Link>
+                        )}
+                      </div>
+                    </div>
 
-              <div className="space-y-2 text-[11px] text-slate-500 pt-1">
-                <div className="flex items-center gap-2">
-                  <Lock className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  Private student profile — hidden from other members.
+                    {b.facilities && b.facilities.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#646A75]">
+                          Included Facilities
+                        </div>
+                        <FacilityBadges facilities={b.facilities} maxVisible={10} />
+                      </div>
+                    )}
+
+                    {/* Tariff Categories */}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {b.categories.map((c) => (
+                        <div
+                          key={c.id}
+                          className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 flex items-center justify-between"
+                        >
+                          <div>
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-[#646A75]">
+                              {c.isReservedType ? "Reserved Seat" : "Non-Reserved Seat"}
+                            </div>
+                            <div className="text-sm font-semibold text-[#171A23] mt-0.5">
+                              {c.name}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-2xl font-extrabold text-[#171A23]">
+                              {fmtInr(c.defaultMonthlyFeePaise)}
+                            </div>
+                            {c.defaultMonthlyFeePaise !== null && (
+                              <div className="text-[11px] font-medium text-[#8A9099]">per month</div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Study Shifts Pricing */}
+                    {(() => {
+                      const shifts = getEnabledShiftOptions(b.shiftPricing);
+                      if (shifts.length === 0) return null;
+                      return (
+                        <div className="space-y-3">
+                          <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#646A75]">
+                            Study Shifts &amp; Monthly Fees (Select to Join)
+                          </div>
+                          <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-3 md:grid-cols-5">
+                            {shifts.map((sh) => (
+                              <Link
+                                key={sh.code}
+                                href={`/libraries/${library.slug}/join?branchId=${b.id}&shift=${sh.code}`}
+                                className="rounded-2xl border border-[#E5E5E2] bg-[#FFFFFF] p-3.5 hover:border-[#365CFF] hover:bg-[#365CFF]/[0.03] transition"
+                              >
+                                <div className="text-xs font-bold text-[#171A23]">{sh.label}</div>
+                                <div className="mt-1 text-base font-extrabold text-[#365CFF]">
+                                  {fmtInr(sh.feePaise)}
+                                  <span className="text-[10px] font-medium text-[#8A9099]">/mo</span>
+                                </div>
+                              </Link>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </section>
+                ))}
+              </div>
+
+              {/* House Rules & Terms */}
+              <section className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 sm:p-7 space-y-3 shadow-[0_14px_34px_-22px_rgba(23,26,35,0.12)]">
+                <h3 className="flex items-center gap-2 text-base font-extrabold text-[#171A23]">
+                  <ShieldAlert className="h-5 w-5 text-[#F18B82]" />
+                  House Rules &amp; Library Terms &amp; Conditions
+                </h3>
+                <pre className="whitespace-pre-wrap font-sans text-xs sm:text-sm text-[#646A75] leading-relaxed">
+                  {library.termsAndConditions}
+                </pre>
+                <div className="mt-3 flex items-center gap-2.5 rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] px-4 py-3 text-xs font-semibold text-[#171A23]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#365CFF]" />
+                  Students can submit Membership Extension or Renewal Grace requests from their portal
+                  for owner approval.
                 </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  Instant seat reservation with concurrency protection.
+              </section>
+            </div>
+
+            {/* Right 4 Columns: Sticky Summary & Primary/Secondary CTAs */}
+            <aside className="lg:col-span-4 lg:sticky lg:top-24">
+              <div className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 shadow-[0_24px_60px_-32px_rgba(23,26,35,0.18)] space-y-5">
+                <div>
+                  <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#646A75]">
+                    Monthly Membership
+                  </div>
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-3xl font-extrabold text-[#171A23]">
+                      {startingPrice !== null ? fmtInr(startingPrice) : "Ask Desk"}
+                    </span>
+                    {startingPrice !== null && (
+                      <span className="text-sm text-[#646A75] font-medium">/ month starting</span>
+                    )}
+                  </div>
+                </div>
+
+                {primaryBranch && (
+                  <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] divide-y divide-[#E5E5E2] text-xs">
+                    <div className="flex items-center justify-between p-3.5">
+                      <span className="font-medium text-[#646A75]">Opening Hours</span>
+                      <span className="font-bold text-[#171A23]">
+                        {formatOpeningHoursLabel(primaryBranch.openingHours)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between p-3.5">
+                      <span className="font-medium text-[#646A75]">Seats Open</span>
+                      <span className="font-bold text-[#365CFF]">
+                        {totalAvailable} of {totalSeats} available
+                      </span>
+                    </div>
+                    {activeOffers[0] && (
+                      <div className="flex items-center justify-between p-3.5 bg-[#C9EA45]/20">
+                        <span className="inline-flex items-center gap-1 font-bold text-[#171A23]">
+                          <Tag className="h-3.5 w-3.5 text-[#365CFF]" /> Active Deal
+                        </span>
+                        <span className="font-mono font-bold text-[#171A23]">
+                          {activeOffers[0].promoCode || activeOffers[0].title}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <Link
+                    href={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+                    className="flex w-full items-center justify-center gap-2 rounded-full bg-[#365CFF] py-3.5 text-sm font-bold text-white shadow-[0_12px_24px_-8px_rgba(54,92,255,0.5)] hover:bg-[#2a4de0] transition"
+                  >
+                    Join This Library
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+
+                  <Link
+                    href={`/libraries/${library.slug}/onboard${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+                    className="flex w-full items-center justify-center gap-2 rounded-full border border-[#E5E5E2] bg-[#F7F7F5] py-3 text-xs font-bold text-[#171A23] hover:bg-[#E8E8E6] transition"
+                  >
+                    Enquire Now
+                  </Link>
+
+                  {branches.some((b) => b.demoEnabled) &&
+                    (() => {
+                      const demoB = branches.find((b) => b.demoEnabled)!;
+                      return (
+                        <Link
+                          href={`/libraries/${library.slug}/demo?branchId=${demoB.id}`}
+                          className="flex w-full items-center justify-center gap-2 rounded-full border border-[#171A23] bg-[#FFFFFF] py-3 text-xs font-bold text-[#171A23] hover:bg-[#F0F0EE] transition"
+                        >
+                          <Sparkles className="h-4 w-4 text-[#7551E8]" />
+                          {demoB.demoIsFree
+                            ? `Book Free Demo (${demoB.demoDurationDays ?? 1} Day)`
+                            : `Book Demo Pass (₹${Math.round(Number(demoB.demoFeePaise ?? 0) / 100)})`}
+                        </Link>
+                      );
+                    })()}
+                </div>
+
+                <div className="space-y-2 text-[11px] text-[#646A75] pt-1">
+                  <div className="flex items-center gap-2">
+                    <Lock className="h-3.5 w-3.5 text-[#365CFF] shrink-0" />
+                    Private student profile — isolated from other members.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#365CFF] shrink-0" />
+                    Instant seat reservation with concurrency protection.
+                  </div>
                 </div>
               </div>
-            </div>
-          </aside>
-        </div>
-      </main>
+            </aside>
+          </div>
+        </main>
+      </div>
 
-      {/* Airbnb Fullscreen Photo Tour Lightbox */}
+      {/* Fullscreen Photo Tour Lightbox */}
       {galleryModalPhotos && (
-        <div className="fixed inset-0 z-50 bg-slate-950/95 p-4 sm:p-8 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-[#171A23]/92 backdrop-blur-md p-4 sm:p-8 overflow-y-auto overscroll-contain">
           <div className="mx-auto max-w-5xl space-y-6">
-            <div className="sticky top-0 z-10 flex items-center justify-between rounded-2xl bg-slate-900/90 backdrop-blur px-5 py-3 text-white border border-slate-800">
+            <div className="sticky top-0 z-10 flex items-center justify-between rounded-2xl bg-[#FFFFFF]/95 backdrop-blur px-5 py-3.5 text-[#171A23] border border-[#E5E5E2] shadow-lg">
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold">{library.name} — Photo Tour</h2>
-                <p className="text-xs text-slate-400">{galleryModalPhotos.length} verified photos</p>
+                <p className="text-xs text-[#646A75]">{galleryModalPhotos.length} photos</p>
               </div>
               <button
                 type="button"
                 onClick={() => setGalleryModalPhotos(null)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-bold hover:bg-white/20 transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#171A23] px-4 py-2 text-xs font-bold text-white hover:bg-[#365CFF] transition"
               >
                 <X className="h-4 w-4" /> Close
               </button>
             </div>
             <div className="grid gap-6 sm:grid-cols-2">
               {galleryModalPhotos.map((p) => (
-                <div key={p.id} className="overflow-hidden rounded-3xl bg-slate-900 border border-slate-800">
-                  <img src={p.url} alt={p.caption} className="h-72 w-full object-cover" />
+                <div
+                  key={p.id}
+                  className="overflow-hidden rounded-[1.75rem] bg-[#FFFFFF] border border-[#E5E5E2]"
+                >
+                  <div className="relative h-72 w-full">
+                    <Image
+                      src={p.url}
+                      alt={p.caption}
+                      fill
+                      sizes="(max-width: 640px) 100vw, 512px"
+                      className="object-cover"
+                    />
+                  </div>
                   <div className="p-4">
-                    <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-rose-300">
+                    <span className="rounded-full bg-[#F0F0EE] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#365CFF]">
                       {p.category.replace("_", " ")}
                     </span>
-                    <div className="mt-1.5 text-sm font-semibold text-white">{p.caption}</div>
+                    <div className="mt-1.5 text-sm font-semibold text-[#171A23]">{p.caption}</div>
                   </div>
                 </div>
               ))}

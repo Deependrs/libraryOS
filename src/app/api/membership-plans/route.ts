@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { membershipPlans } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
@@ -26,17 +26,21 @@ export async function GET(req: NextRequest) {
       ...(branchId ? { branchId } : {}),
     });
 
-    const rows = await withTenant(ctx.organizationId, (tx) =>
-      tx
+    const rows = await withTenant(ctx.organizationId, (tx) => {
+      if (!ctx.isOrgOwner && ctx.allowedBranchIds.length === 0) {
+        return Promise.resolve([]);
+      }
+      return tx
         .select()
         .from(membershipPlans)
         .where(
           and(
             eq(membershipPlans.organizationId, ctx.organizationId),
-            branchId ? eq(membershipPlans.branchId, branchId) : undefined
+            branchId ? eq(membershipPlans.branchId, branchId) : undefined,
+            !ctx.isOrgOwner ? inArray(membershipPlans.branchId, ctx.allowedBranchIds) : undefined
           )
-        )
-    );
+        );
+    });
 
     return ok({ membershipPlans: rows });
   } catch (error) {

@@ -2,16 +2,22 @@ import { NextRequest } from "next/server";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { whatsappMessages, students } from "@/db/schema";
-import { fail, ok } from "@/lib/api-response";
+import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
 
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireTenantContext({ permission: "whatsapp:read" });
     const branchId = req.nextUrl.searchParams.get("branchId");
+    if (branchId && !ctx.isOrgOwner && !ctx.allowedBranchIds.includes(branchId)) {
+      throw new AppError("FORBIDDEN_BRANCH", "Unauthorized branch", 403);
+    }
 
-    const rows = await withTenant(ctx.organizationId, (tx) =>
-      tx
+    const rows = await withTenant(ctx.organizationId, (tx) => {
+      if (!ctx.isOrgOwner && ctx.allowedBranchIds.length === 0) {
+        return Promise.resolve([]);
+      }
+      return tx
         .select({
           message: whatsappMessages,
           studentName: students.fullName,
@@ -23,14 +29,12 @@ export async function GET(req: NextRequest) {
           and(
             eq(whatsappMessages.organizationId, ctx.organizationId),
             branchId ? eq(whatsappMessages.branchId, branchId) : undefined,
-            !ctx.isOrgOwner && ctx.allowedBranchIds.length > 0
-              ? inArray(whatsappMessages.branchId, ctx.allowedBranchIds)
-              : undefined
+            !ctx.isOrgOwner ? inArray(whatsappMessages.branchId, ctx.allowedBranchIds) : undefined
           )
         )
         .orderBy(desc(whatsappMessages.createdAt))
-        .limit(100)
-    );
+        .limit(100);
+    });
 
     return ok({ messages: rows });
   } catch (error) {

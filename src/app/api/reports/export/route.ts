@@ -9,19 +9,29 @@ import { formatINR, formatISTDate } from "@/lib/phone";
 import { requireTenantContext } from "@/server/auth/session";
 import { assertFeatureEnabled } from "@/server/entitlements/engine";
 
+const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+function safeCell(val: unknown): string {
+  const s = String(val ?? "");
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireTenantContext({ permission: "reports:export" });
     if (!ctx.isOrgOwner) {
       throw new AppError("FORBIDDEN_ROLE", "Only the library owner can download reports", 403);
     }
-    await assertFeatureEnabled(ctx.organizationId, "csv_excel_export");
 
     const format = req.nextUrl.searchParams.get("format") || "csv";
     const branchId = req.nextUrl.searchParams.get("branchId");
+    if (branchId && !UUID_REGEX.test(branchId)) {
+      throw new AppError("VALIDATION_ERROR", "Invalid branchId parameter", 400);
+    }
 
-    const rows = await withTenant(ctx.organizationId, (tx) =>
-      tx
+    const rows = await withTenant(ctx.organizationId, async (tx) => {
+      await assertFeatureEnabled(ctx.organizationId, "csv_excel_export", tx);
+      return tx
         .select({
           paidAt: payments.paidAt,
           amountPaise: payments.amountPaise,
@@ -45,8 +55,8 @@ export async function GET(req: NextRequest) {
           )
         )
         .orderBy(desc(payments.paidAt))
-        .limit(1000)
-    );
+        .limit(1000);
+    });
 
     if (format === "xlsx") {
       const wb = new ExcelJS.Workbook();
@@ -63,14 +73,14 @@ export async function GET(req: NextRequest) {
       ];
       rows.forEach((r) =>
         ws.addRow({
-          date: formatISTDate(r.paidAt, "en"),
-          branchName: r.branchName,
-          studentCode: r.studentCode,
-          studentName: r.studentName,
-          paymentMethod: r.paymentMethod,
-          verificationSource: r.verificationSource,
+          date: safeCell(formatISTDate(r.paidAt, "en")),
+          branchName: safeCell(r.branchName),
+          studentCode: safeCell(r.studentCode),
+          studentName: safeCell(r.studentName),
+          paymentMethod: safeCell(r.paymentMethod),
+          verificationSource: safeCell(r.verificationSource),
           amountInr: r.amountPaise / 100,
-          status: r.status,
+          status: safeCell(r.status),
         })
       );
       const buf = await wb.xlsx.writeBuffer();
@@ -90,7 +100,7 @@ export async function GET(req: NextRequest) {
         doc.on("end", () => res(Buffer.concat(chunks)));
         doc.on("error", rej);
       });
-      doc.font("Helvetica").fontSize(16).text("LibraryOS India — Financial Report");
+      doc.font("Helvetica").fontSize(16).text("ChapterAtoZ Libraries — Financial Report");
       doc.moveDown(0.5);
       doc.fontSize(10);
       rows.slice(0, 100).forEach((r) => {
@@ -120,7 +130,7 @@ export async function GET(req: NextRequest) {
         (r.amountPaise / 100).toFixed(2),
         r.status,
       ]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .map((v) => `"${safeCell(v).replace(/"/g, '""')}"`)
         .join(",")
     );
 

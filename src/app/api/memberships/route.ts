@@ -26,8 +26,11 @@ export async function GET(req: NextRequest) {
       throw new AppError("FORBIDDEN_BRANCH", "Unauthorized branch", 403);
     }
 
-    const rows = await withTenant(ctx.organizationId, (tx) =>
-      tx
+    const rows = await withTenant(ctx.organizationId, (tx) => {
+      if (!ctx.isOrgOwner && ctx.allowedBranchIds.length === 0) {
+        return Promise.resolve([]);
+      }
+      return tx
         .select({
           membership: memberships,
           studentName: students.fullName,
@@ -40,16 +43,14 @@ export async function GET(req: NextRequest) {
           and(
             eq(memberships.organizationId, ctx.organizationId),
             branchId ? eq(memberships.branchId, branchId) : undefined,
-            !ctx.isOrgOwner && ctx.allowedBranchIds.length > 0
-              ? inArray(memberships.branchId, ctx.allowedBranchIds)
-              : undefined,
+            !ctx.isOrgOwner ? inArray(memberships.branchId, ctx.allowedBranchIds) : undefined,
             status ? eq(memberships.status, status) : undefined,
             expiringBefore ? lte(memberships.endDate, expiringBefore) : undefined
           )
         )
         .orderBy(desc(memberships.createdAt))
-        .limit(100)
-    );
+        .limit(100);
+    });
 
     return ok({ memberships: rows });
   } catch (error) {
@@ -62,6 +63,7 @@ const createMembershipSchema = z.object({
   studentId: z.string().uuid(),
   membershipPlanId: z.string().uuid().optional(),
   planName: z.string().min(2).max(100).optional(),
+  selectedShift: z.enum(["FULL_TIME", "HALF_TIME", "MORNING", "EVENING", "NIGHT"]).optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   baseFeePaise: z.number().int().min(0).optional(),
@@ -81,6 +83,21 @@ export async function POST(req: NextRequest) {
     });
 
     const created = await withTenant(ctx.organizationId, async (tx) => {
+      const [studentRow] = await tx
+        .select({ id: students.id })
+        .from(students)
+        .where(
+          and(
+            eq(students.id, body.studentId),
+            eq(students.organizationId, ctx.organizationId),
+            eq(students.branchId, body.branchId)
+          )
+        )
+        .limit(1);
+      if (!studentRow) {
+        throw new AppError("NOT_FOUND", "Student not found in selected branch", 404);
+      }
+
       let planNameSnapshot = body.planName ?? "Custom Membership";
       let baseFeePaise = body.baseFeePaise ?? 0;
       let graceDays = body.gracePeriodDays ?? 3;
@@ -93,11 +110,12 @@ export async function POST(req: NextRequest) {
           .where(
             and(
               eq(membershipPlans.id, body.membershipPlanId),
-              eq(membershipPlans.organizationId, ctx.organizationId)
+              eq(membershipPlans.organizationId, ctx.organizationId),
+              eq(membershipPlans.branchId, body.branchId)
             )
           )
           .limit(1);
-        if (!plan) throw new AppError("NOT_FOUND", "Membership plan not found", 404);
+        if (!plan) throw new AppError("NOT_FOUND", "Membership plan not found in selected branch", 404);
         planNameSnapshot = plan.name;
         baseFeePaise = body.baseFeePaise ?? plan.feePaise;
         graceDays = body.gracePeriodDays ?? plan.gracePeriodDays;
@@ -124,6 +142,7 @@ export async function POST(req: NextRequest) {
           studentId: body.studentId,
           membershipPlanId: body.membershipPlanId ?? null,
           planNameSnapshot,
+          selectedShift: body.selectedShift ?? "FULL_TIME",
           startDate: body.startDate,
           endDate,
           baseFeePaise,
@@ -162,7 +181,8 @@ export async function POST(req: NextRequest) {
           .where(
             and(
               eq(enquiries.id, body.enquiryId),
-              eq(enquiries.organizationId, ctx.organizationId)
+              eq(enquiries.organizationId, ctx.organizationId),
+              eq(enquiries.branchId, body.branchId)
             )
           );
       }

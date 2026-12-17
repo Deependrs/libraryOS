@@ -73,7 +73,7 @@ export default function SuperAdminDashboardPage() {
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6">
       <header className="mx-auto max-w-7xl flex items-center justify-between border-b border-slate-800 pb-4">
         <div>
-          <h1 className="text-xl font-bold text-white">LibraryOS India — Super Admin</h1>
+          <h1 className="text-xl font-bold text-white">ChapterAtoZ — Super Admin</h1>
           <p className="text-xs text-slate-400">Central SaaS Governance, Plans, &amp; Platform Metrics</p>
         </div>
         <button

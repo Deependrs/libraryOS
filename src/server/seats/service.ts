@@ -116,12 +116,29 @@ export async function releaseSeatTransactional(
   tx: DbClient,
   params: {
     organizationId: string;
+    branchId?: string;
     seatId: string;
+    studentId?: string;
     newSeatStatus?: "AVAILABLE" | "BLOCKED" | "MAINTENANCE";
     assignmentStatus?: "RELEASED" | "TRANSFERRED";
   }
 ) {
   const now = new Date();
+  const [targetSeat] = await tx
+    .select({ id: seats.id, branchId: seats.branchId })
+    .from(seats)
+    .where(
+      and(
+        eq(seats.id, params.seatId),
+        eq(seats.organizationId, params.organizationId),
+        params.branchId ? eq(seats.branchId, params.branchId) : undefined
+      )
+    )
+    .for("update")
+    .limit(1);
+
+  if (!targetSeat) throw new AppError("NOT_FOUND", "Seat not found in branch", 404);
+
   const released = await tx
     .update(seatAssignments)
     .set({
@@ -132,10 +149,19 @@ export async function releaseSeatTransactional(
       and(
         eq(seatAssignments.organizationId, params.organizationId),
         eq(seatAssignments.seatId, params.seatId),
-        eq(seatAssignments.status, "ACTIVE")
+        eq(seatAssignments.status, "ACTIVE"),
+        params.studentId ? eq(seatAssignments.studentId, params.studentId) : undefined
       )
     )
     .returning();
+
+  if (params.studentId && released.length === 0) {
+    throw new AppError(
+      "SEAT_CONFLICT",
+      "Source seat is not actively assigned to the specified student",
+      409
+    );
+  }
 
   const [seat] = await tx
     .update(seats)
@@ -144,7 +170,13 @@ export async function releaseSeatTransactional(
       occupantGender: null,
       updatedAt: now,
     })
-    .where(and(eq(seats.id, params.seatId), eq(seats.organizationId, params.organizationId)))
+    .where(
+      and(
+        eq(seats.id, params.seatId),
+        eq(seats.organizationId, params.organizationId),
+        eq(seats.branchId, targetSeat.branchId)
+      )
+    )
     .returning();
 
   if (!seat) throw new AppError("NOT_FOUND", "Seat not found", 404);

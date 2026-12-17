@@ -273,7 +273,7 @@ export function EnquiriesPanel({
             value={notJoinedReason}
             onChange={(e) => setNotJoinedReason(e.target.value)}
             placeholder="Optional reason (e.g., fee budget, timing mismatch)..."
-            className="flex-1 min-w-56 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs"
+            className="w-full sm:flex-1 sm:min-w-56 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs"
           />
           <button
             type="submit"

@@ -1,15 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Eye, EyeOff, ArrowLeft, CheckCircle2, Camera, IndianRupee } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  CheckCircle2,
+  Camera,
+  IndianRupee,
+  Sparkles,
+} from "lucide-react";
 import {
   DEFAULT_SHIFT_PRICING,
   SHIFT_ORDER,
   type ShiftPricingMap,
 } from "@/lib/shifts";
+import { compressImageFileForUpload } from "@/lib/client-image";
+import { type FacilityCode } from "@/lib/facilities";
+import { FacilitySelector } from "@/components/facilities/FacilityUI";
+import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
+import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
 
 interface DraftPhoto {
   category: "EXTERIOR" | "READING_HALL" | "STUDY_ROOM" | "LUNCH_SPACE" | "OTHER";
@@ -33,6 +46,15 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpProof, setOtpProof] = useState("");
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [resendCooldown]);
 
   const [libraryName, setLibraryName] = useState("");
   const [category, setCategory] = useState("PRIVATE_LIBRARY");
@@ -45,6 +67,7 @@ export default function RegisterPage() {
   const [is24x7, setIs24x7] = useState(false);
   const [openingTime, setOpeningTime] = useState("06:00");
   const [closingTime, setClosingTime] = useState("23:00");
+  const [facilities, setFacilities] = useState<FacilityCode[]>(["AC", "CAMERA", "WIFI", "RO_WATER"]);
   const [reservedMonthlyRupees, setReservedMonthlyRupees] = useState("1000");
   const [nonReservedMonthlyRupees, setNonReservedMonthlyRupees] = useState("700");
   const [shiftPricing, setShiftPricing] = useState<ShiftPricingMap>(DEFAULT_SHIFT_PRICING);
@@ -55,25 +78,37 @@ export default function RegisterPage() {
     { category: "LUNCH_SPACE", caption: "Lunch & Break Area", file: null },
   ]);
 
-  async function handleSendOtp(e: React.FormEvent) {
-    e.preventDefault();
+  async function requestOrgEmailOtp() {
     setError(null);
     setLoading(true);
     try {
       const res = await fetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ purpose: "ORG_REGISTRATION", target: mobile }),
+        body: JSON.stringify({
+          purpose: "ORG_REGISTRATION",
+          target: email.trim().toLowerCase(),
+        }),
       });
       const json = await res.json();
-      if (!json.success) throw new Error(json.error?.message || "Failed to send OTP");
+      if (!json.success) {
+        const retry = Number(json.error?.details?.retryAfterSeconds || 0);
+        if (retry > 0) setResendCooldown(retry);
+        throw new Error(json.error?.message || "Failed to send OTP");
+      }
       if (json.data.devOtp) setDevOtpHint(json.data.devOtp);
+      setResendCooldown(Number(json.data.cooldownSeconds || 45));
       setStep(2);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send OTP");
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSendOtp(e: React.FormEvent) {
+    e.preventDefault();
+    await requestOrgEmailOtp();
   }
 
   async function handleVerifyOtp(e: React.FormEvent) {
@@ -84,7 +119,11 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ purpose: "ORG_REGISTRATION", target: mobile, code: otpCode.trim() }),
+        body: JSON.stringify({
+          purpose: "ORG_REGISTRATION",
+          target: email.trim().toLowerCase(),
+          code: otpCode.trim(),
+        }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error?.message || "Invalid OTP");
@@ -124,6 +163,7 @@ export default function RegisterPage() {
           is24x7,
           openingTime,
           closingTime,
+          facilities,
           reservedMonthlyRupees: Number(reservedMonthlyRupees || "1000"),
           nonReservedMonthlyRupees: Number(nonReservedMonthlyRupees || "700"),
           shiftPricing,
@@ -140,9 +180,10 @@ export default function RegisterPage() {
             fd.append("category", p.category);
             fd.append("caption", p.caption.trim());
             fd.append("file", p.file);
-            await fetch(`/api/branches/${defaultBranchId}/photos`, { method: "POST", body: fd }).catch(
-              () => undefined
-            );
+            await fetch(`/api/branches/${defaultBranchId}/photos`, {
+              method: "POST",
+              body: fd,
+            }).catch(() => undefined);
           }
         }
       }
@@ -156,422 +197,489 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 py-10 px-4">
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-blue-700">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-700 text-xs text-white">
-              L
-            </span>
-            LibraryOS India
-          </Link>
-        </div>
+    <div className="relative min-h-dvh overflow-x-clip bg-[#F7F7F5] text-[#171A23] pb-12">
+      <SculpturalWhiteBackdrop mode="subtle" />
 
-        <h1 className="mt-5 text-2xl font-bold text-slate-900">{t("registerTitle")}</h1>
-        <div className="mt-3 flex items-center gap-2 text-xs font-medium">
-          {[1, 2, 3].map((s) => (
-            <div
-              key={s}
-              className={`flex-1 rounded-full h-1.5 ${step >= s ? "bg-blue-700" : "bg-slate-200"}`}
-            />
-          ))}
-          <span className="ml-2 text-slate-500">Step {step} / 3</span>
-        </div>
+      <div className="relative z-10 flex min-h-dvh flex-col">
+        <SculpturalHeader
+          subtitle="Owner Setup"
+          rightSecondaryHref="/libraries"
+          rightSecondaryLabel="Find Libraries"
+          rightPrimaryHref="/login"
+          rightPrimaryLabel="Owner Sign In"
+        />
 
-        {error && (
-          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        <main className="mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 py-8 sm:py-10">
+          <div className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 sm:p-9 shadow-[0_24px_60px_-32px_rgba(23,26,35,0.16)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-[#F0F0EE] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#365CFF]">
+                <Sparkles className="h-3.5 w-3.5 text-[#7551E8]" /> 7-Day Free Trial
+              </span>
+              <span className="rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 text-xs font-bold text-[#646A75]">
+                Step {step} / 3
+              </span>
+            </div>
 
-        {step === 1 && (
-          <form onSubmit={handleSendOtp} className="mt-6 space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Owner Full Name</label>
-              <input
-                required
-                value={ownerName}
-                onChange={(e) => setOwnerName(e.target.value)}
-                placeholder="e.g., Rajesh Sharma"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">
-                Owner Mobile (+91)
-              </label>
-              <input
-                required
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                placeholder="9876543210"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Email</label>
-              <input
-                required
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="owner@library.in"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Password (min 8 chars)</label>
-              <div className="relative mt-1">
-                <input
-                  required
-                  type={showPassword ? "text" : "password"}
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 pr-10 text-sm focus:border-blue-600 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-            <button
-              disabled={loading}
-              type="submit"
-              className="w-full rounded-xl bg-blue-700 py-3 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 disabled:opacity-60"
-            >
-              {loading ? "Sending OTP..." : t("sendOtp")}
-            </button>
-          </form>
-        )}
-
-        {step === 2 && (
-          <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
-            <p className="text-sm text-slate-600">
-              Enter the 6-digit OTP sent to <strong>{mobile}</strong>.
+            <h1 className="mt-4 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#202B50]">
+              Bring Your Library Online with ChapterAtoZ.
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-[#646A75]">
+              {t("registerTitle")} — Set up your digital seat inventory, shift fees, and discovery
+              listing.
             </p>
-            {devOtpHint && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-                Dev Mode OTP: <strong className="text-sm tracking-wider">{devOtpHint}</strong>
-                <button
-                  type="button"
-                  onClick={() => setOtpCode(devOtpHint)}
-                  className="ml-3 rounded bg-amber-200 px-2 py-0.5 font-semibold text-amber-950 hover:bg-amber-300"
-                >
-                  Auto-fill
-                </button>
+
+            <div className="mt-5 flex items-center gap-2">
+              {[1, 2, 3].map((s) => (
+                <div
+                  key={s}
+                  className={`flex-1 rounded-full h-1.5 transition-colors ${
+                    step >= s ? "bg-[#365CFF]" : "bg-[#E8E8E6]"
+                  }`}
+                />
+              ))}
+            </div>
+
+            {error && (
+              <div className="mt-5 rounded-2xl border border-[#F18B82] bg-[#F7F7F5] px-4 py-3 text-xs sm:text-sm font-semibold text-[#171A23]">
+                {error}
               </div>
             )}
-            <div>
-              <label className="block text-sm font-medium text-slate-700">6-Digit OTP</label>
-              <input
-                required
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value)}
-                placeholder="123456"
-                maxLength={6}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center text-lg font-bold tracking-[0.4em] focus:border-blue-600 focus:outline-none"
-              />
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <ArrowLeft className="h-4 w-4" /> Back
-              </button>
-              <button
-                disabled={loading}
-                type="submit"
-                className="flex-1 rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-              >
-                {loading ? "Verifying..." : t("verifyOtp")}
-              </button>
-            </div>
-          </form>
-        )}
 
-        {step === 3 && (
-          <form onSubmit={handleRegister} className="mt-6 space-y-4">
-            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-800">
-              <CheckCircle2 className="h-4 w-4" /> Mobile verified! Now enter your library details.
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="block text-sm font-medium text-slate-700">Library / Study Hall Name</label>
-                <input
-                  required
-                  value={libraryName}
-                  onChange={(e) => setLibraryName(e.target.value)}
-                  placeholder="Saraswati Study Hall"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-sm font-medium text-slate-700">Category</label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                >
-                  <option value="PRIVATE_LIBRARY">Private Library</option>
-                  <option value="READING_ROOM">Reading Room</option>
-                  <option value="STUDY_HALL">Study Hall</option>
-                  <option value="EDUCATIONAL_LIBRARY">Educational Library</option>
-                  <option value="COACHING_LIBRARY">Coaching Library</option>
-                  <option value="CHAIN">Multi-Branch Chain</option>
-                </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-sm font-medium text-slate-700">Address</label>
-                <input
-                  required
-                  minLength={2}
-                  value={addressLine}
-                  onChange={(e) => setAddressLine(e.target.value)}
-                  placeholder="2nd Floor, Vidya Complex, Boring Road"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">City</label>
-                <input
-                  required
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Patna"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">State</label>
-                <input
-                  required
-                  value={stateName}
-                  onChange={(e) => setStateName(e.target.value)}
-                  placeholder="Bihar"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">PIN Code (6 digits)</label>
-                <input
-                  required
-                  pattern="\d{6}"
-                  title="Enter 6-digit Indian PIN code (e.g. 800001)"
-                  value={pinCode}
-                  onChange={(e) => setPinCode(e.target.value)}
-                  maxLength={6}
-                  placeholder="800001"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">GSTIN (Optional)</label>
-                <input
-                  value={gstin}
-                  onChange={(e) => setGstin(e.target.value)}
-                  placeholder="Leave blank if none"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm uppercase"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Total Seats (Fixed at Registration — Cannot Add More Later)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={expectedSeats}
-                  onChange={(e) => setExpectedSeats(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                />
-              </div>
-
-              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900">Library Opening Hours</h3>
-                    <p className="text-xs text-slate-500">
-                      Students will see these timings in the Find Libraries directory.
-                    </p>
-                  </div>
-                  <label className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={is24x7}
-                      onChange={(e) => setIs24x7(e.target.checked)}
-                    />
-                    Open 24/7
+            {step === 1 && (
+              <form onSubmit={handleSendOtp} className="mt-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#171A23]">
+                    Owner Full Name *
                   </label>
+                  <input
+                    required
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    placeholder="e.g., Rajesh Sharma"
+                    className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#171A23] placeholder:text-[#8A9099] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none transition"
+                  />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">Open Time</label>
+                <div>
+                  <label className="block text-xs font-bold text-[#171A23]">
+                    Owner Mobile (+91) *
+                  </label>
+                  <input
+                    required
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value)}
+                    placeholder="9876543210"
+                    className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#171A23] placeholder:text-[#8A9099] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none transition"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#171A23]">Email *</label>
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="owner@library.in"
+                    className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#171A23] placeholder:text-[#8A9099] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none transition"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#171A23]">
+                    Password (min 8 chars) *
+                  </label>
+                  <div className="relative mt-1.5">
                     <input
-                      type="time"
-                      disabled={is24x7}
-                      value={openingTime}
-                      onChange={(e) => setOpeningTime(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+                      required
+                      type={showPassword ? "text" : "password"}
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2.5 pr-10 text-sm text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none transition"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">Close Time</label>
-                    <input
-                      type="time"
-                      disabled={is24x7}
-                      value={closingTime}
-                      onChange={(e) => setClosingTime(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-2.5 text-[#8A9099] hover:text-[#171A23]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
                   </div>
                 </div>
-              </div>
+                <button
+                  disabled={loading}
+                  type="submit"
+                  className="w-full rounded-full bg-[#365CFF] py-3.5 text-sm font-bold text-white shadow-[0_12px_24px_-8px_rgba(54,92,255,0.45)] hover:bg-[#2a4de0] disabled:opacity-60 transition"
+                >
+                  {loading ? "Sending OTP..." : t("sendOtp")}
+                </button>
+              </form>
+            )}
 
-              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <IndianRupee className="h-4 w-4 text-blue-700" />
-                  Seat &amp; Study Shift Pricing (Admin Controlled)
-                </div>
-                <p className="text-xs text-slate-500">
-                  Decide monthly fees for Reserved / Non-Reserved seats and study shifts (Full Time, Half
-                  Time, Morning, Evening, Night) that students can select.
+            {step === 2 && (
+              <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
+                <p className="text-sm text-[#646A75]">
+                  Enter the 6-digit Email OTP sent to{" "}
+                  <strong className="text-[#171A23]">{email.trim().toLowerCase()}</strong> (valid for
+                  5 minutes).
                 </p>
+                {devOtpHint && (
+                  <div className="rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-4 py-3 text-xs text-[#171A23]">
+                    Dev Mode OTP: <strong className="text-sm tracking-wider">{devOtpHint}</strong>
+                    <button
+                      type="button"
+                      onClick={() => setOtpCode(devOtpHint)}
+                      className="ml-3 rounded-full border border-[#E5E5E2] bg-[#FFFFFF] px-2.5 py-0.5 font-bold text-[#365CFF] hover:bg-[#E8E8E6]"
+                    >
+                      Auto-fill
+                    </button>
+                  </div>
+                )}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-[#171A23]">
+                      6-Digit Email OTP
+                    </label>
+                    <button
+                      type="button"
+                      disabled={loading || resendCooldown > 0}
+                      onClick={requestOrgEmailOtp}
+                      className="text-xs font-bold text-[#365CFF] hover:underline disabled:text-[#8A9099] disabled:no-underline"
+                    >
+                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend OTP"}
+                    </button>
+                  </div>
+                  <input
+                    required
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="123456"
+                    maxLength={6}
+                    className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2.5 text-center text-lg font-extrabold tracking-[0.4em] text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-5 py-2.5 text-xs font-bold text-[#171A23] hover:bg-[#E8E8E6] transition"
+                  >
+                    <ArrowLeft className="h-4 w-4" /> Back
+                  </button>
+                  <button
+                    disabled={loading}
+                    type="submit"
+                    className="flex-1 rounded-full bg-[#365CFF] py-2.5 text-sm font-bold text-white hover:bg-[#2a4de0] disabled:opacity-60 transition"
+                  >
+                    {loading ? "Verifying..." : t("verifyOtp")}
+                  </button>
+                </div>
+              </form>
+            )}
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Reserved Seat Base Fee (₹ / month)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={reservedMonthlyRupees}
-                      onChange={(e) => setReservedMonthlyRupees(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Non-Reserved Seat Base Fee (₹ / month)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={nonReservedMonthlyRupees}
-                      onChange={(e) => setNonReservedMonthlyRupees(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                    />
-                  </div>
+            {step === 3 && (
+              <form onSubmit={handleRegister} className="mt-6 space-y-5">
+                <div className="flex items-center gap-2 rounded-2xl border border-[#C9EA45]/70 bg-[#C9EA45]/25 px-3.5 py-2.5 text-xs font-bold text-[#171A23]">
+                  <CheckCircle2 className="h-4 w-4 text-[#365CFF] shrink-0" /> Email verified! Now
+                  configure your library profile.
                 </div>
 
-                <div className="space-y-2 pt-1">
-                  {SHIFT_ORDER.map((code) => {
-                    const cfg = shiftPricing[code];
-                    return (
-                      <div
-                        key={code}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                      >
-                        <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={cfg.enabled}
-                            onChange={(e) =>
-                              setShiftPricing((prev) => ({
-                                ...prev,
-                                [code]: { ...prev[code], enabled: e.target.checked },
-                              }))
-                            }
-                          />
-                          {cfg.label}
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-slate-500">₹</span>
-                          <input
-                            type="number"
-                            min={0}
-                            disabled={!cfg.enabled}
-                            value={Math.round(cfg.feePaise / 100)}
-                            onChange={(e) =>
-                              setShiftPricing((prev) => ({
-                                ...prev,
-                                [code]: {
-                                  ...prev[code],
-                                  feePaise: Math.max(0, Number(e.target.value || "0")) * 100,
-                                },
-                              }))
-                            }
-                            aria-label={`${cfg.label} monthly fee`}
-                            className="w-24 rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50"
-                          />
-                          <span className="text-slate-500">/mo</span>
-                        </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#171A23]">
+                      Library / Study Hall Name *
+                    </label>
+                    <input
+                      required
+                      value={libraryName}
+                      onChange={(e) => setLibraryName(e.target.value)}
+                      placeholder="Saraswati Study Hall"
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#171A23]">Category</label>
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23]"
+                    >
+                      <option value="PRIVATE_LIBRARY">Private Library</option>
+                      <option value="READING_ROOM">Reading Room</option>
+                      <option value="STUDY_HALL">Study Hall</option>
+                      <option value="EDUCATIONAL_LIBRARY">Educational Library</option>
+                      <option value="COACHING_LIBRARY">Coaching Library</option>
+                      <option value="CHAIN">Multi-Branch Chain</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#171A23]">Address *</label>
+                    <input
+                      required
+                      minLength={2}
+                      value={addressLine}
+                      onChange={(e) => setAddressLine(e.target.value)}
+                      placeholder="2nd Floor, Vidya Complex, Boring Road"
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#171A23]">City *</label>
+                    <input
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Patna"
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#171A23]">State *</label>
+                    <input
+                      required
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                      placeholder="Bihar"
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#171A23]">
+                      PIN Code (6 digits) *
+                    </label>
+                    <input
+                      required
+                      pattern="\d{6}"
+                      title="Enter 6-digit Indian PIN code (e.g. 800001)"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                      maxLength={6}
+                      placeholder="800001"
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#171A23]">
+                      GSTIN (Optional)
+                    </label>
+                    <input
+                      value={gstin}
+                      onChange={(e) => setGstin(e.target.value)}
+                      placeholder="Leave blank if none"
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm uppercase text-[#171A23] focus:border-[#365CFF] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#171A23]">
+                      Total Seats (Fixed at Registration — Cannot Add More Later)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={expectedSeats}
+                      onChange={(e) => setExpectedSeats(Number(e.target.value))}
+                      className="mt-1.5 w-full rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#171A23]"
+                    />
+                  </div>
+
+                  {/* Opening Hours */}
+                  <div className="sm:col-span-2 rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#171A23]">Library Opening Hours</h3>
+                        <p className="text-xs text-[#646A75]">
+                          Visible to students on your public discovery card.
+                        </p>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                  <Camera className="h-4 w-4 text-blue-700" />
-                  Upload Library Photos with Captions (Airbnb-style preview for students)
-                </div>
-                <p className="text-xs text-slate-500">
-                  Upload photos of Exterior, Reading Hall, Study Rooms, and Lunch Space (optional now, can
-                  also add later in Dashboard).
-                </p>
-                <div className="space-y-2">
-                  {draftPhotos.map((dp, idx) => (
-                    <div key={dp.category} className="grid gap-2 sm:grid-cols-2 items-center">
-                      <input
-                        value={dp.caption}
-                        onChange={(e) => {
-                          const next = [...draftPhotos];
-                          next[idx] = { ...next[idx], caption: e.target.value };
-                          setDraftPhotos(next);
-                        }}
-                        placeholder="Photo caption..."
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={(e) => {
-                          const next = [...draftPhotos];
-                          next[idx] = { ...next[idx], file: e.target.files?.[0] ?? null };
-                          setDraftPhotos(next);
-                        }}
-                        className="text-xs text-slate-600"
-                      />
+                      <label className="inline-flex items-center gap-2 rounded-full border border-[#E5E5E2] bg-[#FFFFFF] px-3 py-1.5 text-xs font-bold text-[#365CFF] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={is24x7}
+                          onChange={(e) => setIs24x7(e.target.checked)}
+                          className="accent-[#365CFF]"
+                        />
+                        Open 24/7
+                      </label>
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <button
-              disabled={loading}
-              type="submit"
-              className="w-full rounded-xl bg-blue-700 py-3 text-sm font-semibold text-white shadow-xs hover:bg-blue-800"
-            >
-              {loading ? "Launching Workspace..." : "Create Library & Start 7-Day Trial"}
-            </button>
-          </form>
-        )}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-bold text-[#646A75]">Open Time</label>
+                        <input
+                          type="time"
+                          disabled={is24x7}
+                          value={openingTime}
+                          onChange={(e) => setOpeningTime(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3 py-2 text-sm text-[#171A23] disabled:opacity-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-[#646A75]">Close Time</label>
+                        <input
+                          type="time"
+                          disabled={is24x7}
+                          value={closingTime}
+                          onChange={(e) => setClosingTime(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3 py-2 text-sm text-[#171A23] disabled:opacity-50"
+                        />
+                      </div>
+                    </div>
+                  </div>
 
-        <p className="mt-6 text-center text-xs text-slate-500">
-          Already registered?{" "}
-          <Link href="/login" className="font-semibold text-blue-700 hover:underline">
-            Sign in
-          </Link>
-        </p>
+                  {/* Compact Icon-Front Library Facilities Picker */}
+                  <div className="sm:col-span-2 rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4">
+                    <FacilitySelector value={facilities} onChange={setFacilities} />
+                  </div>
+
+                  {/* Shift & Tariff Setup */}
+                  <div className="sm:col-span-2 rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#171A23]">
+                      <IndianRupee className="h-4 w-4 text-[#365CFF]" />
+                      Seat &amp; Study Shift Pricing
+                    </div>
+                    <p className="text-xs text-[#646A75]">
+                      Set monthly fees for Reserved / Non-Reserved seats and study shifts.
+                    </p>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-bold text-[#646A75]">
+                          Reserved Seat Base Fee (₹ / month)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={reservedMonthlyRupees}
+                          onChange={(e) => setReservedMonthlyRupees(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3 py-2 text-sm text-[#171A23]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-[#646A75]">
+                          Non-Reserved Seat Base Fee (₹ / month)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={nonReservedMonthlyRupees}
+                          onChange={(e) => setNonReservedMonthlyRupees(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3 py-2 text-sm text-[#171A23]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      {SHIFT_ORDER.map((code) => {
+                        const cfg = shiftPricing[code];
+                        return (
+                          <div
+                            key={code}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3.5 py-2 text-xs"
+                          >
+                            <label className="flex items-center gap-2 font-bold text-[#171A23] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={cfg.enabled}
+                                onChange={(e) =>
+                                  setShiftPricing((prev) => ({
+                                    ...prev,
+                                    [code]: { ...prev[code], enabled: e.target.checked },
+                                  }))
+                                }
+                                className="accent-[#365CFF]"
+                              />
+                              {cfg.label}
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[#646A75]">₹</span>
+                              <input
+                                type="number"
+                                min={0}
+                                disabled={!cfg.enabled}
+                                value={Math.round(cfg.feePaise / 100)}
+                                onChange={(e) =>
+                                  setShiftPricing((prev) => ({
+                                    ...prev,
+                                    [code]: {
+                                      ...prev[code],
+                                      feePaise: Math.max(0, Number(e.target.value || "0")) * 100,
+                                    },
+                                  }))
+                                }
+                                aria-label={`${cfg.label} monthly fee`}
+                                className="w-24 rounded-lg border border-[#E5E5E2] bg-[#F7F7F5] px-2 py-1 text-xs text-[#171A23] disabled:opacity-50"
+                              />
+                              <span className="text-[#8A9099]">/mo</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Hall Photos Upload */}
+                  <div className="sm:col-span-2 rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#171A23]">
+                      <Camera className="h-4 w-4 text-[#365CFF]" />
+                      Upload Library Photos (Optional — Shown on Your Listing)
+                    </div>
+                    <p className="text-xs text-[#646A75]">
+                      Add Exterior, Reading Hall, Study Room, and Break Zone photos now or later inside
+                      your dashboard.
+                    </p>
+                    <div className="space-y-2.5">
+                      {draftPhotos.map((dp, idx) => (
+                        <div key={dp.category} className="grid gap-2 sm:grid-cols-2 items-center">
+                          <input
+                            value={dp.caption}
+                            onChange={(e) => {
+                              const next = [...draftPhotos];
+                              next[idx] = { ...next[idx], caption: e.target.value };
+                              setDraftPhotos(next);
+                            }}
+                            placeholder="Photo caption..."
+                            className="rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3 py-2 text-xs text-[#171A23]"
+                          />
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={async (e) => {
+                              const raw = e.target.files?.[0] ?? null;
+                              const processed = raw ? await compressImageFileForUpload(raw) : null;
+                              setDraftPhotos((prev) =>
+                                prev.map((item, itemIdx) =>
+                                  itemIdx === idx ? { ...item, file: processed } : item
+                                )
+                              );
+                            }}
+                            className="w-full text-xs text-[#646A75]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  disabled={loading}
+                  type="submit"
+                  className="w-full rounded-full bg-[#365CFF] py-3.5 text-sm font-bold text-white shadow-[0_12px_24px_-8px_rgba(54,92,255,0.45)] hover:bg-[#2a4de0] disabled:opacity-60 transition"
+                >
+                  {loading ? "Launching Workspace..." : "Create Library & Start 7-Day Trial"}
+                </button>
+              </form>
+            )}
+
+            <p className="mt-6 text-center text-xs text-[#646A75]">
+              Already registered?{" "}
+              <Link href="/login" className="font-bold text-[#365CFF] hover:underline">
+                Sign in
+              </Link>
+            </p>
+          </div>
+        </main>
       </div>
     </div>
   );

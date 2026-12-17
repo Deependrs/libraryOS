@@ -269,6 +269,46 @@ export async function createStudentSession(params: {
   return { rawToken, expiresAt };
 }
 
+export async function resolveStudentSessionFromToken(
+  rawToken: string
+): Promise<StudentSessionContext | null> {
+  const tokenHash = hashSessionToken(rawToken);
+  const db = getAdminDb();
+
+  const [row] = await db
+    .select({
+      sessionId: sessions.id,
+      student: students,
+      orgStatus: organizations.status,
+    })
+    .from(sessions)
+    .innerJoin(students, eq(sessions.studentId, students.id))
+    .innerJoin(organizations, eq(students.organizationId, organizations.id))
+    .where(
+      and(
+        eq(sessions.tokenHash, tokenHash),
+        eq(sessions.actorType, "STUDENT"),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, new Date()),
+        isNull(students.deletedAt)
+      )
+    )
+    .limit(1);
+
+  if (!row || row.orgStatus === "SUSPENDED") return null;
+
+  return {
+    actorType: "STUDENT",
+    sessionId: row.sessionId,
+    studentId: row.student.id,
+    organizationId: row.student.organizationId,
+    branchId: row.student.branchId,
+    studentCode: row.student.studentCode,
+    fullName: row.student.fullName,
+    mobileE164: row.student.mobileE164,
+  };
+}
+
 export async function requireStudentContext(): Promise<StudentSessionContext> {
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(STUDENT_SESSION_COOKIE_NAME)?.value;

@@ -38,10 +38,33 @@ const envSchema = z.object({
   BSP_PROVIDER_BASE_URL: z.string().optional(),
   BSP_PROVIDER_API_KEY: z.string().optional(),
   BSP_WEBHOOK_SECRET: z.string().optional(),
-  OTP_PROVIDER: z.enum(["console", "msg91", "smtp"]).default("console"),
+  OTP_PROVIDER: z.enum(["console", "resend", "smtp", "msg91", "fast2sms"]).default("console"),
+  ALLOW_CONSOLE_OTP_IN_PROD: z.string().optional(),
+  ENABLE_MOBILE_OTP: z.enum(["true", "false"]).default("false"),
+  OTP_COOLDOWN_SECONDS: z.coerce.number().int().min(30).max(60).default(45),
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM_EMAIL: z.string().optional(),
+  FAST2SMS_API_KEY: z.string().optional(),
+  FAST2SMS_SENDER_ID: z.string().optional(),
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_TEMPLATE_ID: z.string().optional(),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().optional(),
+  CRON_SECRET: z.string().optional(),
+  REQUIRE_STRICT_RLS: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
+
+const INSECURE_DEFAULTS = new Set([
+  "dev-only-change-me-session-secret-min-32-chars",
+  "dev-only-change-me-otp-hmac-secret-min-32-chars",
+  "dev-only-change-me-trial-secret-min-32-chars",
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+]);
 
 let cachedEnv: AppEnv | null = null;
 
@@ -54,6 +77,19 @@ export function getEnv(): AppEnv {
       .join("; ");
     throw new Error(`Invalid environment configuration: ${formatted}`);
   }
-  cachedEnv = parsed.data;
+  const data = parsed.data;
+  if (data.NODE_ENV === "production") {
+    if (
+      INSECURE_DEFAULTS.has(data.SESSION_SECRET) ||
+      INSECURE_DEFAULTS.has(data.OTP_HMAC_SECRET) ||
+      INSECURE_DEFAULTS.has(data.TRIAL_FINGERPRINT_SECRET) ||
+      INSECURE_DEFAULTS.has(data.ENCRYPTION_MASTER_KEY_HEX)
+    ) {
+      throw new Error(
+        "Refusing to run in production with default cryptographic secrets (SESSION_SECRET, OTP_HMAC_SECRET, TRIAL_FINGERPRINT_SECRET, ENCRYPTION_MASTER_KEY_HEX)"
+      );
+    }
+  }
+  cachedEnv = data;
   return cachedEnv;
 }

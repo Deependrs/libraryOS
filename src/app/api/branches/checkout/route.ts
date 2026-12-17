@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { branches, usageCounters } from "@/db/schema";
+import { branches, checkoutOrders, usageCounters } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { hmacSha256Hex } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
@@ -17,6 +17,7 @@ const BRANCH_REG_TOTAL_PAISE = BRANCH_REG_SUBTOTAL_PAISE + BRANCH_REG_GST_PAISE;
 
 const checkoutBodySchema = z.object({
   code: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9_-]+$/),
+  declaredCapacity: z.number().int().min(1).max(2000).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -69,10 +70,40 @@ export async function POST(req: NextRequest) {
           403
         );
       }
+
+      if (body.declaredCapacity !== undefined) {
+        const [seatCounter] = await tx
+          .select({ currentCount: usageCounters.currentCount })
+          .from(usageCounters)
+          .where(
+            and(
+              eq(usageCounters.organizationId, ctx.organizationId),
+              eq(usageCounters.metricKey, "seats"),
+              eq(usageCounters.periodKey, "LIFETIME")
+            )
+          )
+          .limit(1);
+        const seatLimit = ent.limits.max_seats ?? 0;
+        const currentSeats = Number(seatCounter?.currentCount ?? 0);
+        if (seatLimit !== null && currentSeats + body.declaredCapacity > seatLimit) {
+          throw new AppError(
+            "QUOTA_EXCEEDED",
+            `seats limit reached (${currentSeats}/${seatLimit}) on ${ent.planDisplayName} plan.`,
+            403
+          );
+        }
+      }
     });
 
     const razorpayConfigured = isGatewayConfigured("RAZORPAY");
     const env = getEnv();
+    if (!razorpayConfigured && env.NODE_ENV === "production") {
+      throw new AppError(
+        "GATEWAY_UNCONFIGURED",
+        "Razorpay checkout credentials are required in production",
+        503
+      );
+    }
 
     if (razorpayConfigured) {
       const order = await createRazorpayOrder({
@@ -85,6 +116,18 @@ export async function POST(req: NextRequest) {
           purpose: "BRANCH_REGISTRATION",
         },
       });
+      await withTenant(ctx.organizationId, (tx) =>
+        tx.insert(checkoutOrders).values({
+          organizationId: ctx.organizationId,
+          purpose: "BRANCH_REGISTRATION",
+          provider: "RAZORPAY",
+          gatewayOrderId: order.id,
+          amountPaise: BRANCH_REG_TOTAL_PAISE,
+          status: "CREATED",
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+          metadata: { branchCode: upperCode },
+        })
+      );
       return ok({
         razorpayConfigured: true,
         razorpayKeyId: order.keyId,
@@ -101,6 +144,19 @@ export async function POST(req: NextRequest) {
     const payload = `BRANCH_REG|${ctx.organizationId}|${ctx.userId}|${upperCode}|${BRANCH_REG_TOTAL_PAISE}|${checkoutToken}|${exp}`;
     const sig = hmacSha256Hex(env.SESSION_SECRET, payload);
     const checkoutProof = Buffer.from(`${payload}|${sig}`, "utf8").toString("base64url");
+
+    await withTenant(ctx.organizationId, (tx) =>
+      tx.insert(checkoutOrders).values({
+        organizationId: ctx.organizationId,
+        purpose: "BRANCH_REGISTRATION",
+        provider: "DEV_CHECKOUT",
+        gatewayOrderId: checkoutToken,
+        amountPaise: BRANCH_REG_TOTAL_PAISE,
+        status: "CREATED",
+        expiresAt: new Date(exp),
+        metadata: { branchCode: upperCode },
+      })
+    );
 
     return ok({
       razorpayConfigured: false,

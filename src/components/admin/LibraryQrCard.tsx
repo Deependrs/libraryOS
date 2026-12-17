@@ -90,11 +90,21 @@ export function LibraryQrCard({ slug, libraryName, branchName }: LibraryQrCardPr
     if (!qrPngUrl) return;
     const w = window.open("", "_blank", "width=540,height=720");
     if (!w) return;
+    const esc = (s: string) =>
+      s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    const safeLib = esc(libraryName);
+    const safeBranch = branchName ? `${esc(branchName)} • ` : "";
+    const safeUrl = esc(fullUrl);
     w.document.write(`
       <!doctype html>
       <html>
         <head>
-          <title>${libraryName} — Scan to Join QR Poster</title>
+          <title>${safeLib} — Scan to Join QR Poster</title>
           <style>
             body { font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f8fafc; }
             .card { background: #fff; border: 2px solid #142B49; border-radius: 24px; padding: 36px; text-align: center; max-width: 380px; box-shadow: 0 12px 30px rgba(0,0,0,0.08); }
@@ -108,10 +118,10 @@ export function LibraryQrCard({ slug, libraryName, branchName }: LibraryQrCardPr
         <body>
           <div class="card">
             <span class="badge">Scan With Phone Camera</span>
-            <h1>${libraryName}</h1>
-            <p>${branchName ? `${branchName} • ` : ""}View Photos, Seats, Plans &amp; Join</p>
-            <img src="${qrPngUrl}" alt="Library QR Code" />
-            <div class="url">${fullUrl}</div>
+            <h1>${safeLib}</h1>
+            <p>${safeBranch}View Photos, Seats, Plans &amp; Join</p>
+            <img src="${esc(qrPngUrl)}" alt="Library QR Code" />
+            <div class="url">${safeUrl}</div>
           </div>
           <script>window.onload = () => setTimeout(() => window.print(), 250);</script>
         </body>
@@ -215,12 +225,14 @@ export function LibraryQrCard({ slug, libraryName, branchName }: LibraryQrCardPr
         <div className="shrink-0 flex flex-col items-center justify-center rounded-2xl border-2 border-[#142B49]/15 bg-slate-50 p-4">
           {qrPngUrl ? (
             <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={qrPngUrl}
-                alt={`QR code for ${fullUrl}`}
-                className="h-40 w-40 rounded-xl bg-white p-1.5 shadow-xs border border-slate-200"
-              />
+              <div className="lw-keep-light rounded-xl p-1.5 shadow-xs border border-slate-200">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={qrPngUrl}
+                  alt={`QR code for ${fullUrl}`}
+                  className="h-40 w-40"
+                />
+              </div>
               <span className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Scan to Open
               </span>

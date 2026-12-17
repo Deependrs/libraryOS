@@ -203,7 +203,7 @@ export async function GET() {
         paymentOrders: myPaymentOrders.map((o) => ({ ...o, amountPaise: Number(o.amountPaise) })),
         branchCashMethods: branchSettingsRow?.cashCollectionMethods ?? {
           branchManager: true,
-          dropBox: true,
+          dropBox: false,
           cashAcceptor: false,
         },
         outstandingPaise,

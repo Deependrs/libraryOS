@@ -31,7 +31,19 @@ import {
   UserPlus,
   QrCode,
   UserMinus,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronDown,
+  FolderKanban,
+  Megaphone,
+  Wallet,
+  Sun,
+  Sunset,
+  Moon,
+  Clock,
 } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { buildDueWhatsappLink } from "@/lib/whatsapp-link";
 import { EnquiriesPanel, type EnquiryItem } from "@/components/admin/EnquiriesPanel";
@@ -42,6 +54,9 @@ import {
 } from "@/components/admin/FinanceDashboardPanel";
 import { LibraryQrCard } from "@/components/admin/LibraryQrCard";
 import { TenantWhatsappBillingPanel } from "@/components/admin/TenantWhatsappBillingPanel";
+import { VerifiedReviewCard } from "@/components/reviews/VerifiedReviewCard";
+import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
+import { SculpturalMini3DWidget } from "@/components/sculptural/SculpturalMini3DWidget";
 
 type TabId =
   | "overview"
@@ -125,10 +140,20 @@ export default function LibraryOwnerDashboardPage() {
   const router = useRouter();
 
   const [tab, setTab] = useState<TabId>("overview");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [orgCtx, setOrgCtx] = useState<OrgContext | null>(null);
   const [branches, setBranches] = useState<BranchRow[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("");
   const [branchReport, setBranchReport] = useState<{
+    slots?: {
+      morning: number;
+      evening: number;
+      night: number;
+      fullTime: number;
+      halfTime: number;
+    };
     seats: {
       total: number;
       occupied: number;
@@ -212,6 +237,7 @@ export default function LibraryOwnerDashboardPage() {
     membership: {
       id: string;
       planNameSnapshot: string;
+      selectedShift?: string | null;
       startDate: string;
       endDate: string;
       netPayablePaise: number;
@@ -221,6 +247,7 @@ export default function LibraryOwnerDashboardPage() {
     };
     studentName: string;
     studentCode: string;
+    studentMobile?: string;
   }>>([]);
   const [paymentsList, setPaymentsList] = useState<Array<{
     payment: {
@@ -297,6 +324,10 @@ export default function LibraryOwnerDashboardPage() {
   const [newPlanFeeRupees, setNewPlanFeeRupees] = useState("1000");
   const [assignMemStudentId, setAssignMemStudentId] = useState("");
   const [assignMemPlanId, setAssignMemPlanId] = useState("");
+  const [showFeePlanControls, setShowFeePlanControls] = useState(false);
+  const [selectedSlotFilter, setSelectedSlotFilter] = useState<
+    "MORNING" | "EVENING" | "NIGHT" | "FULL_TIME" | "HALF_TIME" | null
+  >(null);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importPreview, setImportPreview] = useState<{
     validCount: number;
@@ -343,10 +374,43 @@ export default function LibraryOwnerDashboardPage() {
     return () => clearTimeout(t);
   }, [errorMsg]);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
+
   function handleTabChange(nextTab: TabId) {
     setNotice(null);
     setErrorMsg(null);
     setTab(nextTab);
+    setMobileNavOpen(false);
+    // Ensure parent group expands when navigating directly into a child feature
+    const targetGroup = navGroups.find((g) => g.items.some((it) => it.id === nextTab));
+    if (targetGroup) {
+      setCollapsedGroups((prev) => ({ ...prev, [targetGroup.group]: false }));
+    }
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function scrollToOverviewSection(sectionId: string) {
+    setTab("overview");
+    setMobileNavOpen(false);
+    if (typeof window !== "undefined") {
+      setTimeout(() => {
+        const el = document.getElementById(sectionId);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
+  }
+
+  function toggleNavGroup(groupName: string) {
+    setCollapsedGroups((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
   }
 
   const formatMoney = (paise: number) =>
@@ -381,37 +445,50 @@ export default function LibraryOwnerDashboardPage() {
 
   const loadBranchData = useCallback(async (branchId: string) => {
     if (!branchId) return;
-    const [repRes, stuRes, memRes, payRes, finRes, seatRes] = await Promise.all([
+    const [repRes, stuRes, memRes, planRes, payRes, finRes, seatRes, extRes] = await Promise.all([
       fetch(`/api/reports/branch?branchId=${branchId}`),
       fetch(`/api/students?branchId=${branchId}&q=${encodeURIComponent(studentQuery)}`),
       fetch(`/api/memberships?branchId=${branchId}`),
+      fetch(`/api/membership-plans?branchId=${branchId}`),
       fetch(`/api/payments?branchId=${branchId}`),
       fetch(`/api/finance/dashboard?branchId=${branchId}`),
       fetch(`/api/seats?branchId=${branchId}`),
+      fetch(`/api/extension-requests?branchId=${branchId}`),
     ]);
-    const [repJ, stuJ, memJ, payJ, finJ, seatJ] = await Promise.all([
+    const [repJ, stuJ, memJ, planJ, payJ, finJ, seatJ, extJ] = await Promise.all([
       repRes.json(),
       stuRes.json(),
       memRes.json(),
+      planRes.json(),
       payRes.json(),
       finRes.json(),
       seatRes.json(),
+      extRes.json(),
     ]);
     if (repJ.success) setBranchReport(repJ.data.report);
     if (stuJ.success) setStudentsList(stuJ.data.students);
     if (finJ.success) setOverdueFollowups(finJ.data.overdueMemberships ?? []);
     if (memJ.success) setMembershipsList(memJ.data.memberships);
+    if (planJ.success) setMembershipPlansList(planJ.data.membershipPlans ?? []);
     if (payJ.success) setPaymentsList(payJ.data.payments);
     if (seatJ.success) {
       setSeatMapData({ seats: seatJ.data.seats ?? [], summary: seatJ.data.summary });
     }
+    if (extJ.success) setExtRequests(extJ.data.requests ?? []);
   }, [studentQuery]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     const t = sp.get("tab") as TabId | null;
-    if (t) setTab(t);
+    if (t) {
+      if (t === "memberships") {
+        setTab("students");
+        setShowFeePlanControls(true);
+      } else {
+        setTab(t);
+      }
+    }
     if (sp.get("branchCreated") === "1") {
       setNotice("Library branch payment verified and branch registered successfully!");
     }
@@ -456,7 +533,7 @@ export default function LibraryOwnerDashboardPage() {
       fetch(`/api/extension-requests?branchId=${selectedBranchId}`)
         .then((r) => r.json())
         .then((j) => j.success && setExtRequests(j.data.requests));
-    } else if (tab === "memberships" && selectedBranchId) {
+    } else if (tab === "students" && selectedBranchId) {
       fetch(`/api/membership-plans?branchId=${selectedBranchId}`)
         .then((r) => r.json())
         .then((j) => j.success && setMembershipPlansList(j.data.membershipPlans));
@@ -864,7 +941,7 @@ export default function LibraryOwnerDashboardPage() {
             key: checkout.razorpayKeyId,
             amount: checkout.totalPaise,
             currency: "INR",
-            name: orgCtx?.organization.name || "LibraryOS India",
+            name: orgCtx?.organization.name || "ChapterAtoZ Libraries",
             description: `${checkout.plan.displayName} Subscription (${billingCycleInput})`,
             order_id: checkout.razorpayOrderId,
             handler: async (resp: {
@@ -905,37 +982,49 @@ export default function LibraryOwnerDashboardPage() {
 
   const navGroups: Array<{
     group: string;
+    groupIcon: React.ComponentType<{ className?: string }>;
     items: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }>;
   }> = [
     {
-      group: "Command",
-      items: [
-        { id: "overview", label: tNav("overview"), icon: BarChart3 },
-      ],
+      group: "Overview",
+      groupIcon: BarChart3,
+      items: [{ id: "overview", label: tNav("overview"), icon: BarChart3 }],
     },
     {
-      group: "Admissions",
+      group: "Library Operations",
+      groupIcon: FolderKanban,
       items: [
         { id: "enquiries", label: "Enquiries", icon: UserCheck },
-        { id: "students", label: tNav("students"), icon: Users },
+        { id: "students", label: `${tNav("students")} & Plans`, icon: Users },
         { id: "seats", label: "Seat Map", icon: Armchair },
-        { id: "memberships", label: tNav("memberships"), icon: CreditCard },
         { id: "requests", label: "Extension Requests", icon: CalendarClock },
-        { id: "offers", label: "Offers & Bulk Send", icon: Tag },
-        { id: "qr", label: "Library QR & Link", icon: QrCode },
       ],
     },
     {
-      group: "Finance & Reminders",
+      group: "Growth & Communication",
+      groupIcon: Megaphone,
+      items: [
+        { id: "offers", label: "Offers & Bulk Send", icon: Tag },
+        { id: "qr", label: "Library QR & Link", icon: QrCode },
+        { id: "whatsapp", label: tNav("whatsapp"), icon: MessageSquare },
+      ],
+    },
+    {
+      group: "Finance",
+      groupIcon: Wallet,
       items: [
         { id: "cash", label: "Cash Collection", icon: Banknote },
         { id: "payments", label: "Finance & Payments", icon: IndianRupee },
-        { id: "whatsapp", label: tNav("whatsapp"), icon: MessageSquare },
-        { id: "reports", label: tNav("reports"), icon: FileSpreadsheet },
       ],
     },
     {
-      group: "Team & Security",
+      group: "Reports & Insights",
+      groupIcon: FileSpreadsheet,
+      items: [{ id: "reports", label: tNav("reports"), icon: FileSpreadsheet }],
+    },
+    {
+      group: "Team & Settings",
+      groupIcon: Building2,
       items: [
         { id: "branches", label: tNav("branches"), icon: Building2 },
         { id: "staff", label: tNav("staff"), icon: Shield },
@@ -949,453 +1038,1772 @@ export default function LibraryOwnerDashboardPage() {
   const canVacateOverdue =
     isOwner || Boolean(orgCtx?.currentUser?.permissions?.includes("students:write"));
 
-  return (
-    <div className="min-h-screen bg-slate-50/70 flex flex-col md:flex-row">
-      <aside className="w-full md:w-68 bg-[#142B49] text-white p-4 flex flex-col justify-between shrink-0 shadow-lg">
-        <div>
-          <div className="px-2 py-2 border-b border-white/10 pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#16A6A1] to-emerald-400 text-white font-heading font-extrabold shadow-sm">
-                L
-              </div>
-              <div>
-                <div className="font-heading text-base font-extrabold tracking-tight text-white">
-                  {tCommon("appName")}
+  const activeNavMeta = (() => {
+    for (const grp of navGroups) {
+      const found = grp.items.find((item) => item.id === tab);
+      if (found) return { group: grp.group, label: found.label, icon: found.icon, siblings: grp.items };
+    }
+    return {
+      group: "Overview",
+      label: tNav("overview"),
+      icon: BarChart3,
+      siblings: navGroups[0].items,
+    };
+  })();
+
+  const ActiveHeaderIcon = activeNavMeta.icon;
+  const activeBranchObj = branches.find((b) => b.id === selectedBranchId);
+
+  const renderSlotsSection = () => {
+    const totalSeats = branchReport?.seats.total ?? 0;
+    const slots = branchReport?.slots ?? {
+      morning: 0,
+      evening: 0,
+      night: 0,
+      fullTime: 0,
+      halfTime: 0,
+    };
+    const flexPool = Math.max(0, totalSeats - slots.fullTime);
+
+    const slotDefs: Array<{
+      code: "MORNING" | "EVENING" | "NIGHT" | "FULL_TIME" | "HALF_TIME";
+      title: string;
+      timeHint: string;
+      activeCount: number;
+      openSlots: number;
+      icon: React.ComponentType<{ className?: string }>;
+      iconStyle: string;
+      badgeStyle: string;
+    }> = [
+      {
+        code: "MORNING",
+        title: "Morning Slot",
+        timeHint: "Morning batch",
+        activeCount: slots.morning,
+        openSlots: Math.max(0, flexPool - slots.morning),
+        icon: Sun,
+        iconStyle: "bg-[#F39A43]/15 text-[#c76a12]",
+        badgeStyle: "border-[#F39A43]/40 bg-[#F39A43]/12 text-[#9a520a]",
+      },
+      {
+        code: "EVENING",
+        title: "Evening Slot",
+        timeHint: "Afternoon / Evening batch",
+        activeCount: slots.evening,
+        openSlots: Math.max(0, flexPool - slots.evening),
+        icon: Sunset,
+        iconStyle: "bg-[#365CFF]/12 text-[#365CFF]",
+        badgeStyle: "border-[#365CFF]/30 bg-[#365CFF]/10 text-[#365CFF]",
+      },
+      {
+        code: "NIGHT",
+        title: "Night Slot",
+        timeHint: "Late evening / Night batch",
+        activeCount: slots.night,
+        openSlots: Math.max(0, flexPool - slots.night),
+        icon: Moon,
+        iconStyle: "bg-[#7551E8]/12 text-[#7551E8]",
+        badgeStyle: "border-[#7551E8]/30 bg-[#7551E8]/10 text-[#7551E8]",
+      },
+      {
+        code: "FULL_TIME",
+        title: "Full Time",
+        timeHint: "All-day dedicated access",
+        activeCount: slots.fullTime,
+        openSlots: Math.max(0, totalSeats - slots.fullTime),
+        icon: Clock,
+        iconStyle: "bg-[#C9EA45]/35 text-[#171A23]",
+        badgeStyle: "border-[#C9EA45]/70 bg-[#C9EA45]/25 text-[#171A23]",
+      },
+    ];
+
+    const activeSlotMembers = selectedSlotFilter
+      ? membershipsList.filter(
+          (m) =>
+            m.membership.status === "ACTIVE" &&
+            (m.membership.selectedShift || "FULL_TIME").toUpperCase() === selectedSlotFilter
+        )
+      : [];
+
+    return (
+      <section id="sec-slots" className="scroll-mt-24 lw-data-panel p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-heading text-base font-extrabold text-[#171A23]">
+              Shift &amp; Slot Breakdown (Morning · Evening · Night · Full Time)
+            </h3>
+            <p className="text-xs text-[#646A75]">
+              Tap any shift card to see which students are studying in that slot right now (Half Time:{" "}
+              <strong>{slots.halfTime}</strong>).
+            </p>
+          </div>
+          {selectedSlotFilter && (
+            <button
+              type="button"
+              onClick={() => setSelectedSlotFilter(null)}
+              className="rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 text-xs font-bold text-[#171A23] hover:border-[#365CFF]"
+            >
+              Clear Slot Filter
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          {slotDefs.map((sl) => {
+            const SlotIcon = sl.icon;
+            const selected = selectedSlotFilter === sl.code;
+            return (
+              <button
+                key={sl.code}
+                type="button"
+                onClick={() =>
+                  setSelectedSlotFilter((cur) => (cur === sl.code ? null : sl.code))
+                }
+                className={`rounded-2xl border p-4 text-left transition ${
+                  selected
+                    ? "border-[#365CFF] bg-[#F7F9FF] ring-2 ring-[#365CFF]/20"
+                    : "border-[#E5E5E2] bg-[#F7F7F5]/75 hover:border-[#365CFF]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${sl.iconStyle}`}>
+                    <SlotIcon className="h-4 w-4" />
+                  </span>
+                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${sl.badgeStyle}`}>
+                    {sl.openSlots} open
+                  </span>
                 </div>
-                <div className="text-[11px] font-medium text-slate-300 truncate max-w-[155px]">
-                  {orgCtx?.organization.name || "Loading..."}
+                <div className="mt-3 text-xs font-bold text-[#646A75]">{sl.title}</div>
+                <div className="mt-0.5 text-2xl font-extrabold text-[#171A23] tabular-nums">
+                  {sl.activeCount}
                 </div>
-              </div>
+                <div className="text-[11px] text-[#8A9099] truncate">{sl.timeHint}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {selectedSlotFilter && (
+          <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs font-bold text-[#171A23]">
+              <span>
+                Students in {selectedSlotFilter.replace("_", " ")} ({activeSlotMembers.length})
+              </span>
+              <span className="text-[#646A75] font-normal">Tap mobile number to call</span>
             </div>
-            {orgCtx && (
-              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[11px] font-bold text-[#9EE5E1]">
-                <Sparkles className="h-3 w-3 text-[#16A6A1]" />
-                {orgCtx.subscription.entitlements.planDisplayName} •{" "}
-                {isOwner ? orgCtx.subscription.entitlements.subscriptionStatus : "Staff Access"}
+            {activeSlotMembers.length === 0 ? (
+              <p className="text-xs text-[#646A75]">
+                No active students currently enrolled in this slot for the selected branch.
+              </p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                {activeSlotMembers.map((m) => (
+                  <div
+                    key={m.membership.id}
+                    className="rounded-xl border border-[#E5E5E2] bg-white p-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#171A23] truncate">{m.studentName}</div>
+                      <div className="text-[11px] text-[#646A75] truncate">
+                        {m.studentCode} • Until {m.membership.endDate}
+                      </div>
+                    </div>
+                    {m.studentMobile && (
+                      <a
+                        href={`tel:${m.studentMobile}`}
+                        className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#365CFF] px-2.5 py-1 text-[11px] font-bold text-white"
+                      >
+                        <PhoneCall className="h-3 w-3" /> Call
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const renderOverdueSection = () => (
+    <section id="sec-urgent" className="scroll-mt-24 lw-data-panel p-5 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F18B82]/18 text-[#c24136]">
+            <PhoneCall className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="font-heading text-base font-extrabold text-[#171A23]">
+              Overdue Renewal Calls &amp; Due Items ({overdueFollowups.length})
+            </h3>
+            <p className="text-xs text-[#646A75]">
+              Call, send 1-click WhatsApp fee link, or vacate seat for expired unpaid memberships.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => handleTabChange("payments")}
+          className="lw-btn-secondary px-4 py-1.5 text-xs font-bold"
+        >
+          Open Finance Dashboard →
+        </button>
+      </div>
+
+      {overdueFollowups.length === 0 ? (
+        <div className="rounded-2xl border border-[#C9EA45]/70 bg-[#C9EA45]/20 px-4 py-3.5 text-xs font-semibold text-[#171A23]">
+          All active renewals for this branch are up to date.
+        </div>
+      ) : (
+        <>
+          {/* Mobile Phone Cards */}
+          <div className="md:hidden space-y-2.5">
+            {overdueFollowups.map((ov) => {
+              const waHref = buildDueWhatsappLink({
+                studentName: ov.studentName,
+                studentMobile: ov.studentMobile,
+                libraryName: orgCtx?.organization.name,
+                branchName: ov.branchName,
+                planName: ov.planName,
+                endDate: ov.endDate,
+                duePaise: ov.duePaise,
+              });
+              return (
+                <div key={ov.membershipId} className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-[#171A23] text-sm">{ov.studentName}</div>
+                      <div className="text-[#646A75]">{ov.studentMobile} • {ov.planName}</div>
+                    </div>
+                    <span className="font-extrabold text-[#171A23] tabular-nums">{formatMoney(ov.duePaise)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[#c24136]">
+                      {ov.daysOverdue === 0 ? "Due Today" : `${ov.daysOverdue} day(s) overdue`} ({ov.endDate})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#171A23] px-3 py-1.5 font-bold text-white"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
+                    </a>
+                    <a
+                      href={`tel:${ov.studentMobile}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#365CFF] px-3 py-1.5 font-bold text-white"
+                    >
+                      <PhoneCall className="h-3.5 w-3.5" /> Call
+                    </a>
+                    {canVacateOverdue && (
+                      <button
+                        type="button"
+                        disabled={vacatingStudentId === ov.studentId}
+                        onClick={() => handleVacateOverdueStudent(ov.studentId, ov.studentName)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#F18B82]/22 border border-[#F18B82]/50 px-3 py-1.5 font-bold text-[#171A23] disabled:opacity-50"
+                      >
+                        <UserMinus className="h-3.5 w-3.5 text-[#c24136]" />
+                        {vacatingStudentId === ov.studentId ? "Vacating..." : "Vacate Seat"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto rounded-2xl border border-[#E5E5E2] bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F7F7F5] text-[11px] uppercase tracking-wider text-[#646A75]">
+                <tr>
+                  <th className="px-4 py-3">Student Name</th>
+                  <th className="px-4 py-3">Plan &amp; Expired Date</th>
+                  <th className="px-4 py-3">Overdue / Due</th>
+                  <th className="px-4 py-3">Due Amount</th>
+                  <th className="px-4 py-3">WhatsApp Reminder Status</th>
+                  <th className="px-4 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5E5E2]">
+                {overdueFollowups.map((ov) => {
+                  const waHref = buildDueWhatsappLink({
+                    studentName: ov.studentName,
+                    studentMobile: ov.studentMobile,
+                    libraryName: orgCtx?.organization.name,
+                    branchName: ov.branchName,
+                    planName: ov.planName,
+                    endDate: ov.endDate,
+                    duePaise: ov.duePaise,
+                  });
+                  return (
+                    <tr key={ov.membershipId} className="hover:bg-[#F7F7F5] transition">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-[#171A23]">{ov.studentName}</div>
+                        <div className="text-[#646A75]">{ov.studentMobile}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-[#171A23]">{ov.planName}</div>
+                        <div className="text-[#8A9099]">Due: {ov.endDate}</div>
+                      </td>
+                      <td className="px-4 py-3 font-bold text-[#c24136]">
+                        {ov.daysOverdue === 0 ? "Due Today" : `${ov.daysOverdue} day(s)`}
+                      </td>
+                      <td className="px-4 py-3 font-extrabold text-[#171A23] tabular-nums">
+                        {formatMoney(ov.duePaise)}
+                      </td>
+                      <td className="px-4 py-3">
+                        {ov.whatsappSent ? (
+                          <span className="rounded-full bg-[#C9EA45]/30 border border-[#C9EA45]/70 px-2.5 py-0.5 font-bold text-[#171A23]">
+                            Auto WA Sent ({ov.whatsappTemplate}) • {ov.whatsappStatus}
+                          </span>
+                        ) : (
+                          <span className="text-[#646A75]">Ready for 1-Click WA</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#171A23] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#365CFF] transition"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
+                          </a>
+                          <a
+                            href={`tel:${ov.studentMobile}`}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#365CFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2a4de0] transition"
+                          >
+                            <PhoneCall className="h-3.5 w-3.5" /> Call
+                          </a>
+                          {canVacateOverdue && (
+                            <button
+                              type="button"
+                              disabled={vacatingStudentId === ov.studentId}
+                              onClick={() => handleVacateOverdueStudent(ov.studentId, ov.studentName)}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#F18B82]/18 border border-[#F18B82]/45 px-3 py-1.5 text-xs font-bold text-[#171A23] hover:bg-[#F18B82]/30 disabled:opacity-50 transition"
+                              title="Vacate seat while preserving student data & payment records"
+                            >
+                              <UserMinus className="h-3.5 w-3.5 text-[#c24136]" />
+                              {vacatingStudentId === ov.studentId ? "Vacating..." : "Vacate Seat"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+
+  const renderSeatMapSection = () => (
+    <section id="sec-seats" className="scroll-mt-24 lw-data-panel p-5 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171A23] flex items-center gap-2">
+            <Armchair className="h-5 w-5 text-[#365CFF]" />
+            Live Floor Seat Map
+          </h2>
+          <p className="mt-0.5 text-xs text-[#646A75]">
+            Tap any seat to inspect occupant details, release a seat, or toggle maintenance.
+          </p>
+        </div>
+        {seatMapData && (
+          <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+            <span className="rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 text-[#171A23]">
+              Total: {seatMapData.summary.total}
+            </span>
+            <span className="rounded-full border border-[#C9EA45]/70 bg-[#C9EA45]/25 px-3 py-1 text-[#171A23]">
+              Available: {seatMapData.summary.available}
+            </span>
+            <span className="rounded-full border border-[#F18B82]/45 bg-[#F18B82]/15 px-3 py-1 text-[#171A23]">
+              Occupied: {seatMapData.summary.occupied}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {!seatMapData || seatMapData.seats.length === 0 ? (
+        <div className="rounded-xl border border-[#F39A43]/40 bg-[#F39A43]/12 p-4 text-xs font-medium text-[#9a520a]">
+          No seats found for this branch.
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-4 text-[11px] font-bold text-[#646A75]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded bg-[#C9EA45] border border-[#171A23]/15" /> Available
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded bg-[#F18B82]" /> Occupied
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded bg-[#C8C9CE]" /> Maintenance
+            </span>
+          </div>
+
+          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-2">
+            {seatMapData.seats.map((seat) => {
+              const selected = selectedDashboardSeatId === seat.id;
+              const colorClass =
+                seat.status === "AVAILABLE"
+                  ? "border-[#C9EA45]/80 bg-[#F4FBE3] text-[#171A23] hover:border-[#365CFF]"
+                  : seat.status === "OCCUPIED"
+                    ? "border-[#F18B82]/60 bg-[#FDF0EF] text-[#171A23] hover:border-[#F18B82]"
+                    : "border-[#E5E5E2] bg-[#E8E8E6] text-[#646A75]";
+              return (
+                <button
+                  key={seat.id}
+                  type="button"
+                  onClick={() =>
+                    setSelectedDashboardSeatId((prev) => (prev === seat.id ? null : seat.id))
+                  }
+                  className={`rounded-xl border p-2.5 text-center transition ${colorClass} ${
+                    selected ? "ring-2 ring-[#365CFF] shadow-sm" : ""
+                  }`}
+                >
+                  <div className="text-xs font-extrabold">{seat.seatNumber}</div>
+                  <div className="mt-0.5 truncate text-[10px] font-medium text-[#646A75]">
+                    {seat.status === "OCCUPIED"
+                      ? seat.occupantName || "Occupied"
+                      : seat.status === "AVAILABLE"
+                        ? "Empty"
+                        : seat.status}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const activeSeat = seatMapData.seats.find((s) => s.id === selectedDashboardSeatId);
+            if (!activeSeat) return null;
+            return (
+              <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-extrabold text-[#171A23]">
+                    Seat {activeSeat.seatNumber} — {activeSeat.status}
+                  </div>
+                  {activeSeat.occupantName && (
+                    <div className="mt-0.5 text-[#646A75]">
+                      Occupied by <strong className="text-[#171A23]">{activeSeat.occupantName}</strong> (
+                      {activeSeat.occupantCode})
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {activeSeat.status === "OCCUPIED" && activeSeat.occupantStudentId && (
+                    <button
+                      type="button"
+                      disabled={seatActionLoading}
+                      onClick={() => handleReleaseDashboardSeat(activeSeat.id)}
+                      className="rounded-full bg-[#c24136] px-3.5 py-1.5 font-bold text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      Release Seat
+                    </button>
+                  )}
+                  {activeSeat.status === "AVAILABLE" && (
+                    <button
+                      type="button"
+                      disabled={seatActionLoading}
+                      onClick={() => handleToggleDashboardSeatStatus(activeSeat.id, "MAINTENANCE")}
+                      className="rounded-full bg-[#171A23] px-3.5 py-1.5 font-bold text-white hover:bg-[#365CFF] disabled:opacity-50"
+                    >
+                      Mark Maintenance
+                    </button>
+                  )}
+                  {(activeSeat.status === "MAINTENANCE" || activeSeat.status === "BLOCKED") && (
+                    <button
+                      type="button"
+                      disabled={seatActionLoading}
+                      onClick={() => handleToggleDashboardSeatStatus(activeSeat.id, "AVAILABLE")}
+                      className="rounded-full bg-[#365CFF] px-3.5 py-1.5 font-bold text-white hover:bg-[#2a4de0] disabled:opacity-50"
+                    >
+                      Mark Available
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </>
+      )}
+    </section>
+  );
+
+  const renderStudentsAndPlansSection = () => (
+    <section id="sec-students" className="scroll-mt-24 space-y-5">
+      {pendingEnquiryForAdmission && (
+        <div className="rounded-2xl border border-[#365CFF]/35 bg-[#EEF2FF] px-4 py-3.5 text-xs font-semibold text-[#171A23] flex flex-wrap items-center justify-between gap-3">
+          <span>
+            Enquiry Admission Mode: Registering <strong>{pendingEnquiryForAdmission.fullName}</strong> (
+            {pendingEnquiryForAdmission.mobileE164}).
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {orgCtx?.organization.slug && (
+              <a
+                href={`/libraries/${orgCtx.organization.slug}/join?name=${encodeURIComponent(
+                  pendingEnquiryForAdmission.fullName
+                )}&mobile=${encodeURIComponent(
+                  pendingEnquiryForAdmission.mobileE164.replace(/^\+91/, "")
+                )}&branchId=${encodeURIComponent(
+                  pendingEnquiryForAdmission.branchId
+                )}&shift=${encodeURIComponent(
+                  pendingEnquiryForAdmission.preferredShift || "FULL_TIME"
+                )}&seatType=${encodeURIComponent(
+                  pendingEnquiryForAdmission.seatPreference === "RESERVED" ? "RESERVED" : "NON_RESERVED"
+                )}&enquiryId=${encodeURIComponent(pendingEnquiryForAdmission.id)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#365CFF] px-3.5 py-1.5 text-xs font-bold text-white"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Open Student Register Page
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setPendingEnquiryForAdmission(null)}
+              className="text-[#c24136] underline px-2"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="lw-data-panel p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171A23] flex items-center gap-2">
+              <Users className="h-5 w-5 text-[#365CFF]" />
+              Students, Admissions &amp; Branch Plans
+            </h2>
+            <p className="text-xs text-[#646A75]">
+              Admit a new student, call/view details, or manage branch fee plans &amp; renewals.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {orgCtx?.organization.slug && (
+              <button
+                type="button"
+                onClick={() => {
+                  const q = new URLSearchParams();
+                  if (selectedBranchId) q.set("branchId", selectedBranchId);
+                  q.set("staffMode", "1");
+                  q.set("returnTo", "/app?tab=students");
+                  if (pendingEnquiryForAdmission) {
+                    q.set("name", pendingEnquiryForAdmission.fullName);
+                    q.set("mobile", pendingEnquiryForAdmission.mobileE164.replace(/^\+91/, ""));
+                    q.set("shift", pendingEnquiryForAdmission.preferredShift || "FULL_TIME");
+                    q.set("enquiryId", pendingEnquiryForAdmission.id);
+                  }
+                  router.push(`/libraries/${orgCtx.organization.slug}/join?${q.toString()}`);
+                }}
+                className="lw-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Join {orgCtx.organization.name} →
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowFeePlanControls((v) => !v)}
+              className="lw-btn-secondary px-3.5 py-2 text-xs font-bold"
+            >
+              {showFeePlanControls ? "Hide Fee Plans" : "Manage Fee Plans & Assign"}
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Fee Plans & Quick Plan Assignment (replaces separate cluttered Memberships tab) */}
+        {showFeePlanControls && (
+          <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <form onSubmit={handleCreateMembershipPlan} className="rounded-xl border border-[#E5E5E2] bg-white p-4 space-y-2.5">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#171A23]">
+                  Create Custom Fee Plan
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    required
+                    value={newPlanName}
+                    onChange={(e) => setNewPlanName(e.target.value)}
+                    placeholder="Plan Name (e.g. Monthly Reserved)"
+                    className="flex-1 min-w-[140px] rounded-lg border border-[#E5E5E2] px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    required
+                    type="number"
+                    min={0}
+                    value={newPlanFeeRupees}
+                    onChange={(e) => setNewPlanFeeRupees(e.target.value)}
+                    placeholder="Fee ₹"
+                    className="w-24 rounded-lg border border-[#E5E5E2] px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-full bg-[#365CFF] px-3.5 py-1.5 text-xs font-bold text-white"
+                  >
+                    Create
+                  </button>
+                </div>
+              </form>
+
+              <form onSubmit={handleAssignMembership} className="rounded-xl border border-[#E5E5E2] bg-white p-4 space-y-2.5">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#171A23]">
+                  Assign / Renew Plan for Student
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    required
+                    value={assignMemStudentId}
+                    onChange={(e) => setAssignMemStudentId(e.target.value)}
+                    className="flex-1 min-w-[130px] rounded-lg border border-[#E5E5E2] px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Select student...</option>
+                    {studentsList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.fullName} ({s.studentCode})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    required
+                    value={assignMemPlanId}
+                    onChange={(e) => setAssignMemPlanId(e.target.value)}
+                    className="flex-1 min-w-[130px] rounded-lg border border-[#E5E5E2] px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Select plan...</option>
+                    {membershipPlansList.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} (₹{p.feePaise / 100})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="rounded-full bg-[#171A23] px-3.5 py-1.5 text-xs font-bold text-white"
+                  >
+                    Assign
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Search & Export Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 w-full max-w-md rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 focus-within:border-[#365CFF] focus-within:bg-white transition">
+            <Search className="h-4 w-4 text-[#8A9099] shrink-0" />
+            <input
+              value={studentQuery}
+              onChange={(e) => setStudentQuery(e.target.value)}
+              placeholder="Search Name, Student ID, Mobile, or Seat..."
+              className="w-full text-xs sm:text-sm outline-none bg-transparent"
+            />
+            {studentQuery && (
+              <button
+                type="button"
+                onClick={() => setStudentQuery("")}
+                className="text-[#8A9099] hover:text-[#171A23]"
+                aria-label="Clear student search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 font-bold text-[#171A23]">
+              {studentsList.length} student{studentsList.length === 1 ? "" : "s"}
+            </span>
+            {isOwner && (
+              <a
+                href={`/api/students/export?format=csv&branchId=${selectedBranchId}`}
+                className="font-bold text-[#365CFF] hover:underline"
+              >
+                {tCommon("exportCsv")}
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Phone Student Cards */}
+        <div className="md:hidden space-y-2.5">
+          {studentsList.length === 0 ? (
+            <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-6 text-center text-xs text-[#646A75]">
+              No students found matching this search.
+            </div>
+          ) : (
+            studentsList.slice(0, tab === "overview" ? 8 : 100).map((s) => (
+              <div key={s.id} className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-[#171A23] text-sm truncate">{s.fullName}</div>
+                    <div className="text-[11px] text-[#646A75]">
+                      {s.studentCode} • {s.assignedSeatNumber ? `Seat ${s.assignedSeatNumber}` : "Open Seat"}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      s.status === "ACTIVE" ? "bg-[#C9EA45]/35 text-[#171A23]" : "bg-[#E8E8E6] text-[#646A75]"
+                    }`}
+                  >
+                    {s.status}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <a
+                    href={`tel:${s.mobileE164}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#365CFF] px-3 py-1 font-bold text-white"
+                  >
+                    <PhoneCall className="h-3 w-3" /> {s.mobileE164}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStudentProfile(s)}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E2] bg-white px-3 py-1 font-bold text-[#171A23]"
+                  >
+                    <Eye className="h-3 w-3 text-[#365CFF]" /> Profile &amp; Docs
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block rounded-2xl border border-[#E5E5E2] bg-white overflow-x-auto">
+          <table className="w-full text-left text-xs sm:text-sm">
+            <thead className="bg-[#F7F7F5] text-[11px] uppercase text-[#646A75] font-bold">
+              <tr>
+                <th className="px-4 py-3">Student &amp; Photo</th>
+                <th className="px-4 py-3">Contact</th>
+                <th className="px-4 py-3">Seat / Joined</th>
+                <th className="px-4 py-3">KYC / Docs</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Profile</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5E5E2]">
+              {studentsList.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-xs text-[#646A75]">
+                    No students found matching this search.
+                  </td>
+                </tr>
+              ) : (
+                studentsList.map((s) => {
+                  const initials = s.fullName
+                    .split(" ")
+                    .map((p) => p[0])
+                    .slice(0, 2)
+                    .join("")
+                    .toUpperCase();
+                  return (
+                    <tr key={s.id} className="hover:bg-[#F7F7F5] transition">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="h-10 w-10 shrink-0 rounded-full border border-[#E5E5E2] bg-[#365CFF] text-white overflow-hidden flex items-center justify-center font-heading text-xs font-extrabold">
+                            {s.hasPhoto ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={`/api/students/${s.id}/documents?type=photo`}
+                                alt={s.fullName}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <span>{initials}</span>
+                            )}
+                          </div>
+                          <div>
+                            <div className="font-bold text-[#171A23]">{s.fullName}</div>
+                            <div className="font-mono text-[11px] text-[#8A9099]">{s.studentCode}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <div className="flex items-center gap-2 font-mono text-[#171A23]">
+                          <span>{s.mobileE164}</span>
+                          <a
+                            href={`tel:${s.mobileE164}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#365CFF]/10 px-2 py-0.5 font-sans text-[10px] font-bold text-[#365CFF]"
+                          >
+                            <PhoneCall className="h-2.5 w-2.5" /> Call
+                          </a>
+                        </div>
+                        {s.email && <div className="text-[11px] text-[#646A75] mt-0.5">{s.email}</div>}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <div className="font-semibold text-[#171A23]">
+                          {s.assignedSeatNumber ? `Seat ${s.assignedSeatNumber}` : "Open / Unassigned"}
+                        </div>
+                        {s.joiningDate && (
+                          <div className="text-[11px] text-[#646A75]">Joined: {s.joiningDate}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs space-x-2">
+                        {s.hasPhoto && (
+                          <a
+                            href={`/api/students/${s.id}/documents?type=photo`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#365CFF] font-bold hover:underline"
+                          >
+                            Photo
+                          </a>
+                        )}
+                        {s.hasAadhaarDoc && (
+                          <a
+                            href={`/api/students/${s.id}/documents?type=aadhaar`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#171A23] font-bold hover:underline"
+                          >
+                            Aadhaar
+                          </a>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-bold ${
+                            s.status === "ACTIVE"
+                              ? "bg-[#C9EA45]/30 text-[#171A23]"
+                              : "bg-[#E8E8E6] text-[#646A75]"
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStudentProfile(s)}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E2] bg-white px-3 py-1 text-[11px] font-bold text-[#171A23] hover:border-[#365CFF]"
+                        >
+                          <Eye className="h-3 w-3 text-[#365CFF]" /> Details
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Occasional Bulk CSV/XLSX Import collapsed cleanly under Students */}
+        <details className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] px-4 py-3 text-xs">
+          <summary className="cursor-pointer font-bold text-[#171A23]">
+            One-Time Bulk Import Existing Students (CSV/XLSX)
+          </summary>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              type="file"
+              accept=".csv,.xlsx"
+              onChange={(e) => {
+                setImportFile(e.target.files?.[0] ?? null);
+                setImportPreview(null);
+              }}
+              className="text-xs"
+            />
+            <button
+              type="button"
+              disabled={!importFile}
+              onClick={() => handleBulkImport("preview")}
+              className="rounded-full border border-[#E5E5E2] bg-white px-3 py-1.5 font-semibold disabled:opacity-50"
+            >
+              Preview
+            </button>
+            {importPreview && importPreview.validCount > 0 && (
+              <button
+                type="button"
+                onClick={() => handleBulkImport("commit")}
+                className="rounded-full bg-[#365CFF] px-3 py-1.5 font-semibold text-white"
+              >
+                Import {importPreview.validCount} Valid
+              </button>
+            )}
+            {importPreview && (
+              <span className="text-[#646A75]">
+                Valid: <strong>{importPreview.validCount}</strong> • Errors:{" "}
+                <strong>{importPreview.invalidCount}</strong>
               </span>
             )}
           </div>
+        </details>
+      </div>
 
-          <nav className="mt-4 space-y-4">
-            {navGroups.map((grp) => (
-              <div key={grp.group}>
-                <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {grp.group}
-                </div>
-                <div className="space-y-1">
-                  {grp.items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleTabChange(item.id)}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold transition ${
-                        tab === item.id
-                          ? "bg-[#16A6A1] text-white shadow-sm"
-                          : "text-slate-200 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <item.icon
-                        className={`h-4 w-4 shrink-0 ${
-                          tab === item.id ? "text-white" : "text-slate-400"
-                        }`}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  ))}
+      {selectedStudentProfile && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-y-auto bg-[#171A23]/30 backdrop-blur-sm p-3 sm:p-4">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border border-[#E5E5E2] bg-white p-5 sm:p-7 shadow-2xl space-y-5 relative text-[#171A23]">
+            <button
+              type="button"
+              onClick={() => setSelectedStudentProfile(null)}
+              aria-label="Close student details"
+              className="absolute top-4 right-4 rounded-full border border-[#E5E5E2] bg-[#F7F7F5] p-1.5 text-[#646A75] hover:text-[#171A23]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="flex flex-col items-center text-center border-b border-[#E5E5E2] pb-5">
+              <div className="h-24 w-24 rounded-full border-4 border-[#365CFF] bg-[#F7F7F5] text-[#365CFF] overflow-hidden flex items-center justify-center font-heading text-2xl font-extrabold shadow-sm">
+                {selectedStudentProfile.hasPhoto ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={`/api/students/${selectedStudentProfile.id}/documents?type=photo`}
+                    alt={selectedStudentProfile.fullName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span>
+                    {selectedStudentProfile.fullName
+                      .split(" ")
+                      .map((p) => p[0])
+                      .slice(0, 2)
+                      .join("")
+                      .toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <h3 className="mt-3 font-heading text-xl font-extrabold text-[#171A23]">
+                {selectedStudentProfile.fullName}
+              </h3>
+              <div className="mt-1 flex items-center gap-2 text-xs">
+                <span className="font-mono font-bold text-[#365CFF]">
+                  {selectedStudentProfile.studentCode}
+                </span>
+                <span className="rounded-full bg-[#C9EA45]/35 px-2.5 py-0.5 font-bold text-[#171A23]">
+                  {selectedStudentProfile.status}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-2xl bg-[#F7F7F5] p-3">
+                <div className="text-[#646A75]">Mobile Number</div>
+                <div className="mt-0.5 font-mono font-bold text-[#171A23]">
+                  {selectedStudentProfile.mobileE164}
                 </div>
               </div>
-            ))}
-          </nav>
+              <div className="rounded-2xl bg-[#F7F7F5] p-3">
+                <div className="text-[#646A75]">Seat Allocation</div>
+                <div className="mt-0.5 font-bold text-[#171A23]">
+                  {selectedStudentProfile.assignedSeatNumber
+                    ? `Seat ${selectedStudentProfile.assignedSeatNumber}`
+                    : "Open / Non-Reserved"}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#F7F7F5] p-3">
+                <div className="text-[#646A75]">Email</div>
+                <div className="mt-0.5 font-semibold text-[#171A23] truncate">
+                  {selectedStudentProfile.email || "—"}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#F7F7F5] p-3">
+                <div className="text-[#646A75]">Joining Date</div>
+                <div className="mt-0.5 font-semibold text-[#171A23]">
+                  {selectedStudentProfile.joiningDate || "—"}
+                </div>
+              </div>
+            </div>
+
+            {selectedStudentProfile.notes && (
+              <div className="rounded-2xl bg-[#F7F7F5] p-3 text-xs text-[#646A75]">
+                <strong className="text-[#171A23]">Plan &amp; Notes:</strong> {selectedStudentProfile.notes}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5E5E2]">
+              <div className="flex gap-2">
+                {selectedStudentProfile.hasAadhaarDoc && (
+                  <a
+                    href={`/api/students/${selectedStudentProfile.id}/documents?type=aadhaar`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-full border border-[#E5E5E2] px-3.5 py-1.5 text-xs font-bold text-[#171A23] hover:border-[#365CFF]"
+                  >
+                    View Aadhaar Doc ↗
+                  </a>
+                )}
+                <a
+                  href={`tel:${selectedStudentProfile.mobileE164}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#365CFF] px-3.5 py-1.5 text-xs font-bold text-white"
+                >
+                  <PhoneCall className="h-3.5 w-3.5" /> Call Student
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAssignMemStudentId(selectedStudentProfile.id);
+                  setShowFeePlanControls(true);
+                  setSelectedStudentProfile(null);
+                  setTab("students");
+                }}
+                className="rounded-full bg-[#171A23] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#365CFF]"
+              >
+                Assign / Renew Plan →
+              </button>
+            </div>
+          </div>
         </div>
+      )}
+    </section>
+  );
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="mt-6 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-white transition"
-        >
-          <LogOut className="h-4 w-4" />
-          {tNav("logout")}
-        </button>
-      </aside>
-
-      <main className="flex-1 p-5 sm:p-7 min-w-0">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white px-5 py-3.5 airbnb-card-shadow">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Branch:
-            </label>
-            <select
-              value={selectedBranchId}
-              onChange={(e) => setSelectedBranchId(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-[#142B49]"
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.code})
-                </option>
+  const renderExtensionRequestsSection = () => (
+    <section id="sec-requests" className="scroll-mt-24 lw-data-panel p-5 sm:p-6 space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-base font-extrabold text-[#171A23]">
+            Student Extension &amp; Renewal Grace Requests
+          </h2>
+          <p className="text-xs text-[#646A75]">
+            Review requests submitted from the Student Portal in one tap.
+          </p>
+        </div>
+        <span className="rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3 py-1 text-xs font-bold text-[#171A23]">
+          {extRequests.length} total
+        </span>
+      </div>
+      {extRequests.length === 0 ? (
+        <p className="text-xs text-[#646A75]">No student extension requests for this branch yet.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-[#E5E5E2] bg-white">
+          <table className="w-full text-left text-xs sm:text-sm">
+            <thead className="bg-[#F7F7F5] text-[11px] uppercase text-[#646A75]">
+              <tr>
+                <th className="px-3.5 py-2.5">Student</th>
+                <th className="px-3.5 py-2.5">Type</th>
+                <th className="px-3.5 py-2.5">Requested</th>
+                <th className="px-3.5 py-2.5">Reason</th>
+                <th className="px-3.5 py-2.5">Status</th>
+                <th className="px-3.5 py-2.5">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5E5E2]">
+              {extRequests.map((item) => (
+                <tr key={item.request.id}>
+                  <td className="px-3.5 py-2.5 font-medium">
+                    {item.studentName} ({item.studentCode})
+                    <div className="text-[11px] text-[#646A75]">
+                      {item.planName} • Ends {item.currentEndDate}
+                    </div>
+                  </td>
+                  <td className="px-3.5 py-2.5 text-xs font-semibold">
+                    {item.request.requestType === "MEMBERSHIP_EXTEND"
+                      ? "Membership Date"
+                      : "Renewal Due Date"}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-xs">
+                    {item.request.requestedDays ? `${item.request.requestedDays} days` : ""}{" "}
+                    {item.request.requestedUntilDate ? `→ ${item.request.requestedUntilDate}` : ""}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-xs max-w-xs">{item.request.reason}</td>
+                  <td className="px-3.5 py-2.5 text-xs font-bold">{item.request.status}</td>
+                  <td className="px-3.5 py-2.5 space-x-2">
+                    {item.request.status === "PENDING" ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewRequest(item.request.id, "APPROVE")}
+                          className="rounded-full bg-[#365CFF] px-3 py-1 text-xs font-bold text-white"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReviewRequest(item.request.id, "DENY")}
+                          className="rounded-full bg-[#c24136] px-3 py-1 text-xs font-bold text-white"
+                        >
+                          Deny
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-xs text-[#8A9099]">Reviewed</span>
+                    )}
+                  </td>
+                </tr>
               ))}
-            </select>
-          </div>
-          <div className="flex items-center gap-3">
-            <LanguageSwitcher />
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-[#142B49]">
-              {orgCtx?.currentUser.fullName}
-            </span>
-          </div>
-        </header>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
 
-        {errorMsg && (
-          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-3">
-            <span>{errorMsg}</span>
-            <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error" className="text-red-500 hover:text-red-800">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-        {notice && (
-          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between gap-3">
-            <span>{notice}</span>
-            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="text-emerald-600 hover:text-emerald-900">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="living-workspace min-h-dvh relative flex flex-col lg:flex-row overflow-x-clip">
+        <LivingLibrary3DBackground />
 
-        {tab === "overview" && branchReport && (() => {
-          return (
-            <div className="mt-6 space-y-7">
-              {/* Section 1: Revenue & Capacity (3D KPI Deck) */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div>
-                    <h2 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#142B49]">
-                      Revenue &amp; Seat Capacity
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Real-time collections, pending dues &amp; live floor occupancy
-                    </p>
+        {/* Desktop & Tablet Collapsible Sculptural White Sidebar */}
+        <aside
+          aria-label="Owner Workspace Navigation"
+          className={`hidden lg:flex flex-col justify-between shrink-0 sticky top-0 h-dvh z-30 border-r border-[#E5E5E2] bg-white/82 backdrop-blur-xl shadow-[4px_0_28px_-16px_rgba(23,26,35,0.08)] transition-all duration-200 ${
+            sidebarCollapsed ? "w-20 px-2.5 py-4" : "w-72 p-4"
+          }`}
+        >
+          <div className="flex flex-col min-h-0">
+            <div className={`border-b border-[#E5E5E2] pb-4 ${sidebarCollapsed ? "px-1 flex flex-col items-center" : "px-2"}`}>
+              <div className="flex items-center justify-between gap-2 w-full">
+                <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? "mx-auto" : ""}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/brand/chapteratoz/icon-only.svg"
+                    alt="ChapterAtoZ logo"
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 shrink-0 rounded-xl shadow-[0_8px_20px_-6px_rgba(54,92,255,0.25)] bg-white p-0.5 border border-[#E5E5E2]"
+                  />
+                  {!sidebarCollapsed && (
+                    <div className="min-w-0">
+                      <div className="font-heading text-sm font-extrabold tracking-tight text-[#202B50] truncate">
+                        Chapter<span className="text-[#365CFF]">AtoZ</span>
+                      </div>
+                      <div className="text-[11px] font-medium text-[#646A75] truncate max-w-[165px]">
+                        {orgCtx?.organization.name || "Loading workspace..."}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {!sidebarCollapsed && orgCtx && (
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F5] border border-[#E5E5E2] px-2.5 py-0.5 text-[11px] font-semibold text-[#171A23]">
+                  <span className="h-2 w-2 rounded-full bg-[#C9EA45]" />
+                  {orgCtx.subscription.entitlements.planDisplayName} •{" "}
+                  {isOwner ? orgCtx.subscription.entitlements.subscriptionStatus : "Staff Access"}
+                </span>
+              )}
+            </div>
+
+            <nav className="mt-4 space-y-2.5 overflow-y-auto pr-1">
+              {navGroups.map((grp) => {
+                const isGroupCollapsed = Boolean(collapsedGroups[grp.group]);
+                const hasMultiple = grp.items.length > 1;
+                return (
+                  <div key={grp.group}>
+                    {!sidebarCollapsed ? (
+                      hasMultiple ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleNavGroup(grp.group)}
+                          aria-expanded={!isGroupCollapsed}
+                          className="w-full flex items-center justify-between px-3 py-1 mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8A9099] hover:text-[#171A23] transition"
+                        >
+                          <span>{grp.group}</span>
+                          <ChevronDown
+                            className={`h-3 w-3 transition-transform ${
+                              isGroupCollapsed ? "-rotate-90" : ""
+                            }`}
+                          />
+                        </button>
+                      ) : (
+                        <div className="px-3 mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8A9099]">
+                          {grp.group}
+                        </div>
+                      )
+                    ) : (
+                      <div className="mx-3 mb-2 border-t border-[#E5E5E2]" aria-hidden="true" />
+                    )}
+
+                    {(!isGroupCollapsed || sidebarCollapsed) && (
+                      <div className="space-y-0.5">
+                        {grp.items.map((item) => {
+                          const active = tab === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              title={item.label}
+                              aria-label={item.label}
+                              aria-current={active ? "page" : undefined}
+                              onClick={() => handleTabChange(item.id)}
+                              className={`group relative flex w-full items-center rounded-xl text-xs font-semibold transition-all duration-150 ${
+                                sidebarCollapsed ? "justify-center px-2 py-2.5" : "gap-2.5 px-3 py-2"
+                              } ${
+                                active
+                                  ? "bg-[#365CFF] text-white shadow-[0_8px_20px_-8px_rgba(54,92,255,0.48)]"
+                                  : "text-[#646A75] hover:bg-[#F7F7F5] hover:text-[#171A23]"
+                              }`}
+                            >
+                              <item.icon
+                                className={`h-4 w-4 shrink-0 ${
+                                  active ? "text-white" : "text-[#8A9099] group-hover:text-[#365CFF]"
+                                }`}
+                              />
+                              {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                              {sidebarCollapsed && (
+                                <span className="pointer-events-none absolute left-full ml-3 whitespace-nowrap rounded-lg border border-[#E5E5E2] bg-white px-2.5 py-1 text-xs font-semibold text-[#171A23] opacity-0 shadow-lg transition-opacity group-hover:opacity-100 z-50">
+                                  {item.label}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 shadow-2xs">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Live IST Metrics
-                  </span>
+                );
+              })}
+            </nav>
+          </div>
+
+          <button
+            type="button"
+            title={tNav("logout")}
+            aria-label={tNav("logout")}
+            onClick={handleLogout}
+            className={`mt-4 flex items-center rounded-full border border-[#F18B82]/40 bg-[#F18B82]/10 py-2 text-xs font-bold text-[#171A23] hover:bg-[#F18B82]/20 transition ${
+              sidebarCollapsed ? "justify-center px-2" : "gap-2 px-3.5"
+            }`}
+          >
+            <LogOut className="h-4 w-4 shrink-0 text-[#F18B82]" />
+            {!sidebarCollapsed && <span>{tNav("logout")}</span>}
+          </button>
+        </aside>
+
+        {/* Mobile Accessible Slide-Over Navigation Drawer */}
+        <AnimatePresence>
+          {mobileNavOpen && (
+            <div
+              className="fixed inset-0 z-50 lg:hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Workspace navigation"
+            >
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 bg-[#171A23]/25 backdrop-blur-xs"
+                onClick={() => setMobileNavOpen(false)}
+                aria-hidden="true"
+              />
+              <motion.aside
+                initial={{ x: "-100%" }}
+                animate={{ x: 0 }}
+                exit={{ x: "-100%" }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="fixed left-0 top-0 bottom-0 w-72 max-w-[85vw] bg-white/95 backdrop-blur-xl border-r border-[#E5E5E2] p-4 flex flex-col justify-between overflow-y-auto overscroll-contain shadow-2xl"
+              >
+                <div>
+                  <div className="flex items-center justify-between border-b border-[#E5E5E2] pb-3.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/brand/chapteratoz/icon-only.svg"
+                        alt="ChapterAtoZ logo"
+                        width={36}
+                        height={36}
+                        className="h-9 w-9 shrink-0 rounded-xl bg-white p-0.5 border border-[#E5E5E2]"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-[#202B50] truncate">
+                          Chapter<span className="text-[#365CFF]">AtoZ</span>
+                        </div>
+                        <div className="text-[11px] text-[#646A75] truncate">
+                          {orgCtx?.organization.name || "Workspace"}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMobileNavOpen(false)}
+                      aria-label="Close navigation menu"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] text-[#171A23]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <nav className="mt-4 space-y-4">
+                    {navGroups.map((grp) => (
+                      <div key={grp.group}>
+                        <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8A9099]">
+                          {grp.group}
+                        </div>
+                        <div className="space-y-1">
+                          {grp.items.map((item) => {
+                            const active = tab === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => handleTabChange(item.id)}
+                                className={`flex w-full min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-xs font-semibold transition ${
+                                  active
+                                    ? "bg-[#365CFF] text-white"
+                                    : "text-[#646A75] hover:bg-[#F7F7F5] hover:text-[#171A23]"
+                                }`}
+                              >
+                                <item.icon className="h-4 w-4 shrink-0" />
+                                <span className="truncate">{item.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </nav>
                 </div>
 
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 tabular-nums">
-                  <div className="card-3d card-3d-emerald overflow-hidden border border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50/40 p-5">
-                    <div className="flex items-start justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="mt-6 flex min-h-[44px] items-center gap-2 rounded-full border border-[#F18B82]/40 bg-[#F18B82]/10 px-4 text-xs font-bold text-[#171A23]"
+                >
+                  <LogOut className="h-4 w-4 text-[#F18B82]" />
+                  {tNav("logout")}
+                </button>
+              </motion.aside>
+            </div>
+          )}
+        </AnimatePresence>
+
+        <main className="living-workspace-content relative z-10 flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8 min-w-0">
+          {/* Top Frosted Header + Contextual Group Sub-Navigation */}
+          <header className="lw-glass-panel px-4 sm:px-5 py-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(true)}
+                  aria-label="Open navigation menu"
+                  className="lg:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E5E5E2] bg-white text-[#171A23] hover:border-[#365CFF] transition"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed((c) => !c)}
+                  aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  className="hidden lg:inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E5E5E2] bg-white text-[#646A75] hover:text-[#365CFF] hover:border-[#365CFF]/40 transition"
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="h-4 w-4" />
+                  ) : (
+                    <PanelLeftClose className="h-4 w-4" />
+                  )}
+                </button>
+
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#365CFF] flex items-center gap-1.5">
+                    <ActiveHeaderIcon className="h-3 w-3 shrink-0 text-[#7551E8]" />
+                    <span className="truncate">
+                      ChapterAtoZ Libraries · {activeNavMeta.group}
+                    </span>
+                  </div>
+                  <h1 className="font-heading text-base sm:text-lg font-extrabold tracking-tight text-[#171A23] truncate">
+                    {activeNavMeta.label}
+                  </h1>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="workspace-branch-selector"
+                    className="hidden sm:inline text-[11px] font-bold uppercase tracking-wider text-[#646A75]"
+                  >
+                    Branch:
+                  </label>
+                  <select
+                    id="workspace-branch-selector"
+                    value={selectedBranchId}
+                    onChange={(e) => setSelectedBranchId(e.target.value)}
+                    className="rounded-full border border-[#E5E5E2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#171A23] max-w-[190px] sm:max-w-xs focus:border-[#365CFF] outline-none"
+                  >
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <LanguageSwitcher variant="pearl" />
+                {orgCtx && (
+                  <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-white px-3 py-1 text-xs font-semibold text-[#171A23]">
+                    {orgCtx.currentUser.fullName}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title={tNav("logout")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#F18B82]/40 bg-[#F18B82]/10 px-3 py-1.5 text-xs font-bold text-[#171A23] hover:bg-[#F18B82]/20 transition"
+                >
+                  <LogOut className="h-3.5 w-3.5 text-[#F18B82]" />
+                  <span className="hidden sm:inline">{tNav("logout")}</span>
+                </button>
+              </div>
+            </div>
+
+            {activeNavMeta.siblings.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E5E5E2]/80 pt-2.5">
+                {activeNavMeta.siblings.map((sib) => {
+                  const active = tab === sib.id;
+                  const SibIcon = sib.icon;
+                  return (
+                    <button
+                      key={sib.id}
+                      type="button"
+                      onClick={() => handleTabChange(sib.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? "border-[#171A23] bg-[#171A23] text-white"
+                          : "border-[#E5E5E2] bg-white/90 text-[#646A75] hover:border-[#365CFF] hover:text-[#171A23]"
+                      }`}
+                    >
+                      <SibIcon className="h-3 w-3" />
+                      <span>{sib.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </header>
+
+          {errorMsg && (
+            <div className="mt-4 rounded-xl border border-[#D75A68]/35 bg-[#D75A68]/12 px-4 py-3 text-sm text-[#D75A68] flex items-center justify-between gap-3 backdrop-blur-md">
+              <span className="font-medium">{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                aria-label="Dismiss error"
+                className="text-[#D75A68] hover:opacity-75"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="mt-4 rounded-xl border border-[#258B69]/30 bg-[#258B69]/12 px-4 py-3 text-sm text-[#258B69] flex items-center justify-between gap-3 backdrop-blur-md">
+              <span className="font-medium">{notice}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss notice"
+                className="text-[#258B69] hover:opacity-75"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {!orgCtx && (
+            <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 animate-pulse">
+              {[0, 1, 2, 3].map((sk) => (
+                <div key={sk} className="lw-glass-panel p-5 space-y-3">
+                  <div className="h-3 w-1/2 rounded bg-[#34445D]/10" />
+                  <div className="h-8 w-2/3 rounded bg-[#34445D]/15" />
+                  <div className="h-2.5 w-full rounded bg-[#34445D]/10" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === "overview" && branchReport && (() => {
+            const seatTotal = Math.max(1, branchReport.seats.total);
+            const occupiedPct = Math.min(100, Math.max(0, branchReport.seats.occupancyPct));
+            const reservedSeatsCount = branchReport.seats.reservedTotal ?? 0;
+            const nonReservedSeatsCount = branchReport.seats.nonReservedTotal ?? 0;
+            const dayVsMonthPct =
+              branchReport.finance.monthlyRevenuePaise > 0
+                ? Math.min(
+                    100,
+                    Math.round(
+                      (branchReport.finance.dailyCollectionPaise /
+                        branchReport.finance.monthlyRevenuePaise) *
+                        100
+                    )
+                  )
+                : 0;
+            const methodRows = branchReport.finance.methodBreakdown ?? [];
+            const methodTotalPaise = methodRows.reduce((sum, r) => sum + r.totalPaise, 0);
+
+            return (
+              <motion.div
+                key="overview-deck"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-5 space-y-6"
+              >
+                {/* 1. Welcome Card + Daily Snapshot KPIs (Priority #1 on Mobile Scroll) */}
+                <section id="sec-summary" className="scroll-mt-24 lw-glass-panel p-5 sm:p-7 grid gap-5 lg:grid-cols-12 items-center">
+                  <div className="lg:col-span-9 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-white px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#365CFF]">
+                        <span className="h-2 w-2 rounded-full bg-[#C9EA45]" />
+                        {activeBranchObj ? `${activeBranchObj.name} (${activeBranchObj.code})` : orgCtx?.organization.name}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9EA45]/70 bg-[#C9EA45]/22 px-3 py-1 text-[11px] font-bold text-[#171A23]">
+                        Phone Scroll Command Flow
+                      </span>
+                    </div>
+                    <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#171A23]">
+                      Your Library, All in One Place.
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#646A75] max-w-2xl leading-relaxed">
+                      Scroll naturally to inspect Morning, Evening &amp; Night slots, urgent calls, cash approvals, student enquiries, seat map, and admissions without switching screens.
+                    </p>
+                  </div>
+                  <div className="hidden lg:block lg:col-span-3">
+                    <SculpturalMini3DWidget variant="overview" className="h-24 w-full" />
+                  </div>
+                </section>
+
+                {/* Revenue & Seat Capacity KPIs */}
+                <section className="grid gap-4 grid-cols-2 lg:grid-cols-4 tabular-nums">
+                  <div className="lw-kpi-card p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
-                          Today&apos;s Collection (Day)
+                        <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#365CFF]">
+                          Today&apos;s Collection
                         </div>
-                        <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-slate-900">
+                        <div className="mt-1.5 text-xl sm:text-3xl font-extrabold tracking-tight text-[#171A23]">
                           {formatMoney(branchReport.finance.dailyCollectionPaise)}
                         </div>
                       </div>
-                      <div className="icon-3d flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white">
-                        <IndianRupee className="h-5 w-5" />
+                      <div className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#365CFF]/10 text-[#365CFF]">
+                        <IndianRupee className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="mt-4 flex items-center justify-between border-t border-emerald-100/90 pt-2.5 text-xs">
-                      <span className="font-medium text-slate-600">{tDash("dailyCollection")}</span>
-                      <span className="rounded-md bg-emerald-100/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        IST Today
-                      </span>
+                    <div className="mt-3 space-y-1.5 border-t border-[#E5E5E2] pt-2 text-[11px]">
+                      <div className="flex items-center justify-between text-[#646A75]">
+                        <span>{tDash("dailyCollection")}</span>
+                        <span className="font-bold text-[#365CFF]">IST</span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E8E8E6]">
+                        <div className="h-full rounded-full bg-[#365CFF]" style={{ width: `${dayVsMonthPct}%` }} />
+                      </div>
                     </div>
                   </div>
 
-                  <div className="card-3d card-3d-blue overflow-hidden border border-blue-200/90 bg-gradient-to-br from-blue-50 via-white to-indigo-50/40 p-5">
-                    <div className="flex items-start justify-between gap-3">
+                  <div className="lw-kpi-card p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
-                          Monthly Collection (Month)
+                        <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#7551E8]">
+                          Monthly Revenue
                         </div>
-                        <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-slate-900">
+                        <div className="mt-1.5 text-xl sm:text-3xl font-extrabold tracking-tight text-[#171A23]">
                           {formatMoney(branchReport.finance.monthlyRevenuePaise)}
                         </div>
                       </div>
-                      <div className="icon-3d flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white">
-                        <TrendingUp className="h-5 w-5" />
+                      <div className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#7551E8]/10 text-[#7551E8]">
+                        <TrendingUp className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="mt-4 flex items-center justify-between border-t border-blue-100/90 pt-2.5 text-xs">
-                      <span className="font-semibold text-amber-700">{tDash("pendingDues")}</span>
-                      <span className="rounded-md bg-amber-100/90 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+                    <div className="mt-3 flex items-center justify-between border-t border-[#E5E5E2] pt-2 text-[11px]">
+                      <span className="text-[#646A75]">Dues</span>
+                      <span className="rounded-full bg-[#F18B82]/18 px-2 py-0.5 font-bold text-[#171A23]">
                         {formatMoney(branchReport.memberships.pendingDuesPaise)}
                       </span>
                     </div>
                   </div>
 
-                  <div className="card-3d overflow-hidden border border-slate-200/90 bg-gradient-to-br from-white via-white to-emerald-50/35 p-5">
-                    <div className="flex items-start justify-between gap-3">
+                  <div className="lw-kpi-card p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          Empty / Vacant Seats (Khali)
+                        <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#646A75]">
+                          Empty Seats
                         </div>
-                        <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-emerald-700">
+                        <div className="mt-1.5 text-xl sm:text-3xl font-extrabold tracking-tight text-[#171A23]">
                           {branchReport.seats.available}
                         </div>
                       </div>
-                      <div className="icon-3d flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#16A6A1] to-emerald-600 text-white">
-                        <CheckCircle2 className="h-5 w-5" />
+                      <div className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#C9EA45]/35 text-[#171A23]">
+                        <CheckCircle2 className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-600">
-                      <span>Ready for admission</span>
-                      <span className="font-bold text-slate-800">
-                        of {branchReport.seats.total} {tDash("totalSeats").toLowerCase()}
+                    <div className="mt-3 flex items-center justify-between border-t border-[#E5E5E2] pt-2 text-[11px] text-[#646A75]">
+                      <span>Available now</span>
+                      <span className="font-bold text-[#171A23]">
+                        {reservedSeatsCount} Res / {nonReservedSeatsCount || Math.max(0, seatTotal - reservedSeatsCount)} Open
                       </span>
                     </div>
                   </div>
 
-                  <div className="card-3d overflow-hidden border border-slate-200/90 bg-gradient-to-br from-white via-white to-slate-50 p-5">
-                    <div className="flex items-start justify-between gap-3">
+                  <div className="lw-kpi-card p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          Booked / Occupied Seats
+                        <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#646A75]">
+                          Occupied ({occupiedPct}%)
                         </div>
-                        <div className="mt-2.5 text-3xl font-extrabold tracking-tight text-[#142B49]">
-                          {branchReport.seats.occupied}
+                        <div className="mt-1.5 text-xl sm:text-3xl font-extrabold tracking-tight text-[#171A23]">
+                          {branchReport.seats.occupied} / {branchReport.seats.total}
                         </div>
                       </div>
-                      <div className="icon-3d flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#142B49] to-[#1E4473] text-white">
-                        <Armchair className="h-5 w-5" />
+                      <div className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#365CFF]/10 text-[#365CFF]">
+                        <Armchair className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-500">Utilization</span>
-                        <span className="font-extrabold text-blue-700">
-                          {branchReport.seats.occupancyPct}% occupied
-                        </span>
+                    <div className="mt-3 space-y-1.5 border-t border-[#E5E5E2] pt-2 text-[11px]">
+                      <div className="flex items-center justify-between text-[#646A75]">
+                        <span>Students: {branchReport.students.active}</span>
+                        <span className="font-bold text-[#c24136]">Due 7d: {branchReport.memberships.upcomingRenewals7d}</span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#16A6A1] to-blue-600 transition-all"
-                          style={{ width: `${Math.min(100, branchReport.seats.occupancyPct)}%` }}
-                        />
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E8E8E6]">
+                        <div className="h-full rounded-full bg-[#365CFF]" style={{ width: `${occupiedPct}%` }} />
                       </div>
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
 
-              {/* Section 2: Student Distribution & Renewals */}
-              <section className="space-y-3">
-                <div className="px-1">
-                  <h2 className="font-heading text-sm font-extrabold uppercase tracking-wider text-[#142B49]">
-                    Student &amp; Membership Pulse
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Active enrollment mix across fixed-seat, open-seating &amp; renewal cycles
-                  </p>
-                </div>
+                {/* 2. Live Slot Breakdown (Morning / Evening / Night / Full Time) */}
+                {renderSlotsSection()}
 
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 tabular-nums">
-                  <div className="card-3d overflow-hidden border border-slate-200/90 bg-gradient-to-br from-white to-slate-50/70 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          Total Students
-                        </div>
-                        <div className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">
-                          {branchReport.students.total}
-                        </div>
-                      </div>
-                      <div className="icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 text-white">
-                        <Users className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
-                      <span className="text-slate-500">{tDash("activeStudents")}</span>
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-extrabold text-emerald-800">
-                        {branchReport.students.active}
-                      </span>
-                    </div>
-                  </div>
+                {/* 3. Urgent Daily Actions: Overdue Calls & Pending Cash Approvals */}
+                {renderOverdueSection()}
 
-                  <div className="card-3d overflow-hidden border border-indigo-200/90 bg-gradient-to-br from-indigo-50/90 via-white to-violet-50/40 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-800">
-                          Reserved Students
-                        </div>
-                        <div className="mt-2 text-3xl font-extrabold tracking-tight text-indigo-950">
-                          {branchReport.students.reserved ?? 0}
-                        </div>
-                      </div>
-                      <div className="icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white">
-                        <UserCheck className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="mt-3.5 border-t border-indigo-100/80 pt-2.5 text-xs font-medium text-indigo-900/75">
-                      Dedicated fixed-seat students
-                    </div>
-                  </div>
-
-                  <div className="card-3d overflow-hidden border border-amber-200/90 bg-gradient-to-br from-amber-50/90 via-white to-orange-50/40 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
-                          Non-Reserved Students
-                        </div>
-                        <div className="mt-2 text-3xl font-extrabold tracking-tight text-amber-950">
-                          {branchReport.students.nonReserved ?? 0}
-                        </div>
-                      </div>
-                      <div className="icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white">
-                        <Sparkles className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="mt-3.5 border-t border-amber-100/80 pt-2.5 text-xs font-medium text-amber-900/75">
-                      Open-seating students (no fixed seat)
-                    </div>
-                  </div>
-
-                  <div className="card-3d overflow-hidden border border-slate-200/90 bg-gradient-to-br from-white via-white to-rose-50/40 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          Renewals &amp; Expired
-                        </div>
-                        <div className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">
-                          {branchReport.memberships.upcomingRenewals7d}
-                        </div>
-                      </div>
-                      <div className="icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-pink-600 text-white">
-                        <CalendarClock className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
-                      <span className="text-slate-600">Due in 7 days</span>
-                      <span className="rounded-full bg-rose-100 px-2.5 py-0.5 font-bold text-rose-800">
-                        Expired: {branchReport.memberships.expiredCount}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              {/* Section 3: Overdue Students — Renewal Date Passed & Auto WhatsApp Sent — Direct Call Action */}
-              <section className="card-3d card-3d-rose border border-rose-200/90 bg-gradient-to-br from-white via-white to-rose-50/35 p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="icon-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-red-600 text-white">
-                      <PhoneCall className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="font-heading text-base font-extrabold text-rose-950">
-                        Overdue Renewal Calls (Renew Date Passed • Unpaid After WhatsApp Reminder)
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Students whose renewal due date expired and have not paid yet — call them
-                        directly in one tap.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab("payments")}
-                    className="rounded-full border border-blue-200 bg-blue-50 px-4 py-1.5 text-xs font-bold text-blue-800 shadow-[0_2px_0_0_rgba(147,197,253,0.7)] hover:bg-blue-100 transition"
-                  >
-                    Open Full Finance Dashboard →
-                  </button>
+                <div className="scroll-mt-24">
+                  <CashCollectionPanel
+                    branches={branches}
+                    selectedBranchId={selectedBranchId}
+                    formatMoney={formatMoney}
+                    onNotice={(msg) => setNotice(msg || null)}
+                    onError={(msg) => setErrorMsg(msg || null)}
+                    onRefreshParent={() => loadBranchData(selectedBranchId)}
+                  />
                 </div>
 
-                {overdueFollowups.length === 0 ? (
-                  <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-4 text-xs font-semibold text-emerald-800">
-                    All active renewals for this branch are up to date.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50/90 text-[11px] uppercase tracking-wider text-slate-500">
-                        <tr>
-                          <th className="px-4 py-3">Student Name</th>
-                          <th className="px-4 py-3">Plan &amp; Expired Date</th>
-                          <th className="px-4 py-3">Overdue / Due</th>
-                          <th className="px-4 py-3">Due Amount</th>
-                          <th className="px-4 py-3">WhatsApp Reminder Status</th>
-                          <th className="px-4 py-3">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {overdueFollowups.map((ov) => {
-                          const waHref = buildDueWhatsappLink({
-                            studentName: ov.studentName,
-                            studentMobile: ov.studentMobile,
-                            libraryName: orgCtx?.organization.name,
-                            branchName: ov.branchName,
-                            planName: ov.planName,
-                            endDate: ov.endDate,
-                            duePaise: ov.duePaise,
-                          });
+                {/* 4. New Enquiries & Visitor Follow-Ups */}
+                <div id="sec-enquiries" className="scroll-mt-24">
+                  <EnquiriesPanel
+                    branches={branches}
+                    librarySlug={orgCtx?.organization.slug}
+                    onProceedToAdmission={(enq) => {
+                      setErrorMsg(null);
+                      setNotice(null);
+                      setPendingEnquiryForAdmission(enq);
+                      setSelectedBranchId(enq.branchId);
+                      setTab("students");
+                    }}
+                    onOpenExistingStudentMembership={(studentId, enq) => {
+                      setErrorMsg(null);
+                      setNotice(null);
+                      setPendingEnquiryForAdmission(enq);
+                      setSelectedBranchId(enq.branchId);
+                      setAssignMemStudentId(studentId);
+                      setShowFeePlanControls(true);
+                      setTab("students");
+                    }}
+                    onNotice={(msg) => setNotice(msg || null)}
+                    onError={(msg) => setErrorMsg(msg || null)}
+                  />
+                </div>
+
+                {/* 5. Interactive Floor Seat Map */}
+                {renderSeatMapSection()}
+
+                {/* 6. Students, Admissions & Fee Plans */}
+                {renderStudentsAndPlansSection()}
+
+                {/* 7. Pending Extension Requests */}
+                {renderExtensionRequestsSection()}
+
+                {/* 8. Payment Method Breakdown & Occasional Admin Tools (Bottom Priority) */}
+                <section id="sec-more" className="scroll-mt-24 space-y-5">
+                  <div className="lw-data-panel p-5 sm:p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-heading text-sm font-bold text-[#171A23]">
+                          Monthly Verified Collection by Method
+                        </h3>
+                        <p className="text-xs text-[#646A75]">Settled ledger breakdown</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleTabChange("payments")}
+                        className="lw-btn-secondary px-3 py-1 text-xs font-bold"
+                      >
+                        Full Finance →
+                      </button>
+                    </div>
+                    {methodRows.length === 0 ? (
+                      <div className="rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] px-4 py-4 text-center text-xs text-[#646A75]">
+                        No settled payments recorded yet for the selected branch this month.
+                      </div>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2 tabular-nums">
+                        {methodRows.slice(0, 4).map((row) => {
+                          const sharePct =
+                            methodTotalPaise > 0
+                              ? Math.max(6, Math.round((row.totalPaise / methodTotalPaise) * 100))
+                              : 0;
                           return (
-                            <tr key={ov.membershipId} className="hover:bg-slate-50/70 transition">
-                              <td className="px-4 py-3">
-                                <div className="font-bold text-slate-900">{ov.studentName}</div>
-                                <div className="text-slate-500">{ov.studentMobile}</div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="font-medium text-slate-800">{ov.planName}</div>
-                                <div className="text-slate-500">Due: {ov.endDate}</div>
-                              </td>
-                              <td className="px-4 py-3 font-bold text-rose-700">
-                                {ov.daysOverdue === 0 ? "Due Today" : `${ov.daysOverdue} day(s)`}
-                              </td>
-                              <td className="px-4 py-3 font-extrabold text-slate-900 tabular-nums">
-                                {formatMoney(ov.duePaise)}
-                              </td>
-                              <td className="px-4 py-3">
-                                {ov.whatsappSent ? (
-                                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800">
-                                    Auto WA Sent ({ov.whatsappTemplate}) • {ov.whatsappStatus}
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-500">Ready for 1-Click WA</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <a
-                                    href={waHref}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1fb857] transition"
-                                  >
-                                    <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
-                                  </a>
-                                  <a
-                                    href={`tel:${ov.studentMobile}`}
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 px-3 py-1.5 text-xs font-bold text-white shadow-[0_2px_0_0_rgba(5,150,105,0.6)] hover:opacity-95 transition"
-                                  >
-                                    <PhoneCall className="h-3.5 w-3.5" /> Call
-                                  </a>
-                                  {canVacateOverdue && (
-                                    <button
-                                      type="button"
-                                      disabled={vacatingStudentId === ov.studentId}
-                                      onClick={() => handleVacateOverdueStudent(ov.studentId, ov.studentName)}
-                                      className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 transition"
-                                      title="Vacate seat while preserving student data & payment records"
-                                    >
-                                      <UserMinus className="h-3.5 w-3.5" />
-                                      {vacatingStudentId === ov.studentId ? "Vacating..." : "Vacate Seat"}
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
+                            <div
+                              key={`${row.paymentMethod}-${row.verificationSource}`}
+                              className="rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] p-3 space-y-1.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-[#171A23]">
+                                  {row.paymentMethod} ({row.count})
+                                </span>
+                                <span className="font-bold text-[#365CFF]">{formatMoney(row.totalPaise)}</span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E8E8E6]">
+                                <div className="h-full rounded-full bg-[#365CFF]" style={{ width: `${sharePct}%` }} />
+                              </div>
+                            </div>
                           );
                         })}
-                      </tbody>
-                    </table>
+                      </div>
+                    )}
                   </div>
+
+                  <div className="lw-data-panel p-5 sm:p-6 space-y-3">
+                    <div>
+                      <h3 className="font-heading text-sm font-extrabold text-[#171A23]">
+                        Occasional Setup, Marketing &amp; Admin Tools
+                      </h3>
+                      <p className="text-xs text-[#646A75]">
+                        Secondary tools kept neatly at the bottom so your daily phone view stays clutter-free.
+                      </p>
+                    </div>
+                    <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-4">
+                      {[
+                        { id: "qr" as TabId, label: "Library QR & Link", icon: QrCode },
+                        { id: "offers" as TabId, label: "Offers & Bulk Send", icon: Tag },
+                        { id: "whatsapp" as TabId, label: "WhatsApp Rules", icon: MessageSquare },
+                        { id: "reports" as TabId, label: "Export Reports", icon: FileSpreadsheet },
+                        { id: "branches" as TabId, label: "Branches", icon: Building2 },
+                        { id: "staff" as TabId, label: "Staff & Roles", icon: Shield },
+                        { id: "billing" as TabId, label: "Subscription Plan", icon: CreditCard },
+                        { id: "privacy" as TabId, label: "T&C & DPDP Privacy", icon: Lock },
+                      ].map((tool) => (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          onClick={() => handleTabChange(tool.id)}
+                          className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5]/80 p-3 text-left text-xs font-bold text-[#171A23] hover:border-[#365CFF] hover:bg-white transition flex items-center gap-2"
+                        >
+                          <tool.icon className="h-4 w-4 shrink-0 text-[#365CFF]" />
+                          <span className="truncate">{tool.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                {orgCtx?.currentUser.isOrgOwner && (
+                  <VerifiedReviewCard role="OWNER" contextLabel={orgCtx.organization.name} theme="sculptural" />
                 )}
-              </section>
-            </div>
-          );
-        })()}
+              </motion.div>
+            );
+          })()}
 
         {tab === "enquiries" && (
           <EnquiriesPanel
@@ -1414,7 +2822,8 @@ export default function LibraryOwnerDashboardPage() {
               setPendingEnquiryForAdmission(enq);
               setSelectedBranchId(enq.branchId);
               setAssignMemStudentId(studentId);
-              setTab("memberships");
+              setShowFeePlanControls(true);
+              setTab("students");
             }}
             onNotice={(msg) => setNotice(msg || null)}
             onError={(msg) => setErrorMsg(msg || null)}
@@ -1474,8 +2883,8 @@ export default function LibraryOwnerDashboardPage() {
                     ) : branchLimitReached ? (
                       <button
                         type="button"
-                        onClick={() => setTab("billing")}
-                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF385C] to-rose-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:opacity-95 transition"
+                        onClick={() => handleTabChange("billing")}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#D7AE78] px-5 py-2.5 text-sm font-bold text-[#34445D] shadow-sm hover:brightness-105 transition"
                       >
                         <Sparkles className="h-4 w-4" />
                         Upgrade Your Plan →
@@ -1484,9 +2893,9 @@ export default function LibraryOwnerDashboardPage() {
                       <button
                         type="button"
                         onClick={() => router.push("/app/branches/new")}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#142B49] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#1c3b63] transition"
+                        className="lw-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold"
                       >
-                        <Building2 className="h-4 w-4 text-[#16A6A1]" />
+                        <Building2 className="h-4 w-4" />
                         Register New Library Branch →
                       </button>
                     )}
@@ -1513,671 +2922,11 @@ export default function LibraryOwnerDashboardPage() {
         )}
 
         {tab === "seats" && (
-          <div className="mt-6 space-y-6">
-            <div className="card-3d border border-slate-200 bg-white p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-heading text-lg font-extrabold text-[#142B49] flex items-center gap-2">
-                    <Armchair className="h-5 w-5 text-[#16A6A1]" />
-                    Library Seat Map
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Total seats match the count registered at setup. Additional seats cannot be added later; students see empty seats and pick their seat when joining.
-                  </p>
-                </div>
-                {seatMapData && (
-                  <div className="flex flex-wrap gap-2 text-xs font-bold">
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-800">
-                      Total: {seatMapData.summary.total}
-                    </span>
-                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">
-                      Available: {seatMapData.summary.available}
-                    </span>
-                    <span className="rounded-full bg-rose-100 px-3 py-1 text-rose-800">
-                      Occupied: {seatMapData.summary.occupied}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {!seatMapData || seatMapData.seats.length === 0 ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900">
-                  No seats found for this branch.
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap gap-4 text-[11px] font-bold text-slate-600">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-3 w-3 rounded bg-emerald-500" /> Available
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-3 w-3 rounded bg-rose-500" /> Occupied
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-3 w-3 rounded bg-slate-400" /> Blocked / Maintenance
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-2.5">
-                    {seatMapData.seats.map((seat) => {
-                      const selected = selectedDashboardSeatId === seat.id;
-                      const colorClass =
-                        seat.status === "AVAILABLE"
-                          ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
-                          : seat.status === "OCCUPIED"
-                            ? "border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100"
-                            : "border-slate-300 bg-slate-100 text-slate-600 hover:bg-slate-200";
-                      return (
-                        <button
-                          key={seat.id}
-                          type="button"
-                          onClick={() =>
-                            setSelectedDashboardSeatId((prev) => (prev === seat.id ? null : seat.id))
-                          }
-                          className={`rounded-xl border p-2 text-center transition ${colorClass} ${
-                            selected ? "ring-2 ring-[#142B49]" : ""
-                          }`}
-                        >
-                          <div className="text-xs font-extrabold">{seat.seatNumber}</div>
-                          <div className="mt-0.5 truncate text-[10px] font-medium">
-                            {seat.status === "OCCUPIED"
-                              ? seat.occupantName || "Occupied"
-                              : seat.status === "AVAILABLE"
-                                ? "Empty"
-                                : seat.status}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {(() => {
-                    const activeSeat = seatMapData.seats.find(
-                      (s) => s.id === selectedDashboardSeatId
-                    );
-                    if (!activeSeat) return null;
-                    return (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div>
-                          <div className="font-extrabold text-[#142B49]">
-                            Seat {activeSeat.seatNumber} — {activeSeat.status}
-                          </div>
-                          {activeSeat.occupantName && (
-                            <div className="mt-0.5 text-slate-600">
-                              Occupied by <strong>{activeSeat.occupantName}</strong> (
-                              {activeSeat.occupantCode})
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {activeSeat.status === "OCCUPIED" && activeSeat.occupantStudentId && (
-                            <button
-                              type="button"
-                              disabled={seatActionLoading}
-                              onClick={() => handleReleaseDashboardSeat(activeSeat.id)}
-                              className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-                            >
-                              Release Seat
-                            </button>
-                          )}
-                          {activeSeat.status === "AVAILABLE" && (
-                            <button
-                              type="button"
-                              disabled={seatActionLoading}
-                              onClick={() =>
-                                handleToggleDashboardSeatStatus(activeSeat.id, "MAINTENANCE")
-                              }
-                              className="rounded-lg bg-slate-700 px-3 py-1.5 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-                            >
-                              Mark Maintenance
-                            </button>
-                          )}
-                          {(activeSeat.status === "MAINTENANCE" ||
-                            activeSeat.status === "BLOCKED") && (
-                            <button
-                              type="button"
-                              disabled={seatActionLoading}
-                              onClick={() =>
-                                handleToggleDashboardSeatStatus(activeSeat.id, "AVAILABLE")
-                              }
-                              className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                            >
-                              Mark Available
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </>
-              )}
-            </div>
-          </div>
+          <div className="mt-6">{renderSeatMapSection()}</div>
         )}
 
-        {tab === "students" && (
-          <div className="mt-6 space-y-6">
-            {pendingEnquiryForAdmission && (
-              <div className="rounded-2xl border border-teal-300 bg-teal-50/90 px-4 py-3.5 text-xs font-semibold text-[#142B49] flex flex-wrap items-center justify-between gap-3">
-                <span>
-                  Enquiry Admission Mode: Registering <strong>{pendingEnquiryForAdmission.fullName}</strong> (
-                  {pendingEnquiryForAdmission.mobileE164}). Register below OR open the pre-filled Self-Join Page so the student completes admission &amp; payment.
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  {orgCtx?.organization.slug && (
-                    <a
-                      href={`/libraries/${orgCtx.organization.slug}/join?name=${encodeURIComponent(
-                        pendingEnquiryForAdmission.fullName
-                      )}&mobile=${encodeURIComponent(
-                        pendingEnquiryForAdmission.mobileE164.replace(/^\+91/, "")
-                      )}&branchId=${encodeURIComponent(
-                        pendingEnquiryForAdmission.branchId
-                      )}&shift=${encodeURIComponent(
-                        pendingEnquiryForAdmission.preferredShift || "FULL_TIME"
-                      )}&seatType=${encodeURIComponent(
-                        pendingEnquiryForAdmission.seatPreference === "RESERVED" ? "RESERVED" : "NON_RESERVED"
-                      )}&enquiryId=${encodeURIComponent(pendingEnquiryForAdmission.id)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#16A6A1] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#13918d]"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Open Student Register Page
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setPendingEnquiryForAdmission(null)}
-                    className="text-rose-700 underline px-2"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="card-3d rounded-xl border border-slate-200 bg-gradient-to-r from-white via-white to-rose-50/40 p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <h2 className="font-heading text-base font-extrabold text-[#142B49]">
-                    Join {orgCtx?.organization.name || "Library"}
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Open the full student admission form so receptionist or owner can enter all student details, select Full Time (Reserved) or Half Time (Non-Reserved), upload photo &amp; optional KYC, and complete registration.
-                  </p>
-                </div>
-                {orgCtx?.organization.slug && (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const q = new URLSearchParams();
-                        if (selectedBranchId) q.set("branchId", selectedBranchId);
-                        q.set("staffMode", "1");
-                        q.set("returnTo", "/app?tab=students");
-                        if (pendingEnquiryForAdmission) {
-                          q.set("name", pendingEnquiryForAdmission.fullName);
-                          q.set(
-                            "mobile",
-                            pendingEnquiryForAdmission.mobileE164.replace(/^\+91/, "")
-                          );
-                          q.set(
-                            "shift",
-                            pendingEnquiryForAdmission.preferredShift || "FULL_TIME"
-                          );
-                          q.set("enquiryId", pendingEnquiryForAdmission.id);
-                        }
-                        router.push(
-                          `/libraries/${orgCtx.organization.slug}/join?${q.toString()}`
-                        );
-                      }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF385C] to-[#E61E4D] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:opacity-95 transition"
-                    >
-                      <UserPlus className="h-4 w-4" />
-                      Join {orgCtx.organization.name} →
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold">One-Time Bulk Import Existing Students (CSV/XLSX)</h2>
-                  {isOwner && (
-                    <a
-                      href={`/api/students/export?format=csv&branchId=${selectedBranchId}`}
-                      className="text-xs font-semibold text-blue-700 hover:underline"
-                    >
-                      {tCommon("exportCsv")}
-                    </a>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="file"
-                    accept=".csv,.xlsx"
-                    onChange={(e) => {
-                      setImportFile(e.target.files?.[0] ?? null);
-                      setImportPreview(null);
-                    }}
-                    className="text-xs"
-                  />
-                  <button
-                    type="button"
-                    disabled={!importFile}
-                    onClick={() => handleBulkImport("preview")}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
-                  >
-                    Preview
-                  </button>
-                  {importPreview && importPreview.validCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleBulkImport("commit")}
-                      className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Import {importPreview.validCount} Valid
-                    </button>
-                  )}
-                </div>
-                {importPreview && (
-                  <p className="text-xs text-slate-600">
-                    Valid: <strong>{importPreview.validCount}</strong> • Duplicates/Errors:{" "}
-                    <strong>{importPreview.invalidCount}</strong>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 w-full max-w-md rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 shadow-2xs focus-within:border-[#16A6A1]">
-                <Search className="h-4 w-4 text-slate-400 shrink-0" />
-                <input
-                  value={studentQuery}
-                  onChange={(e) => setStudentQuery(e.target.value)}
-                  placeholder="Search by Name, Student ID, Mobile, Email, or Seat..."
-                  className="w-full text-sm outline-none bg-transparent"
-                />
-                {studentQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setStudentQuery("")}
-                    className="text-slate-400 hover:text-slate-600"
-                    aria-label="Clear student search"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-[#142B49]">
-                {studentsList.length} student{studentsList.length === 1 ? "" : "s"} shown
-              </span>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200/90 bg-white overflow-x-auto airbnb-card-shadow">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50/90 text-xs uppercase text-slate-500 font-bold">
-                  <tr>
-                    <th className="px-4 py-3.5">Student &amp; Photo</th>
-                    <th className="px-4 py-3.5">Contact</th>
-                    <th className="px-4 py-3.5">Seat / Joined</th>
-                    <th className="px-4 py-3.5">KYC / Docs</th>
-                    <th className="px-4 py-3.5">Status</th>
-                    <th className="px-4 py-3.5">Profile</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {studentsList.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-xs text-slate-500">
-                        No students found matching this search.
-                      </td>
-                    </tr>
-                  ) : (
-                    studentsList.map((s) => {
-                      const initials = s.fullName
-                        .split(" ")
-                        .map((p) => p[0])
-                        .slice(0, 2)
-                        .join("")
-                        .toUpperCase();
-                      return (
-                        <tr key={s.id} className="hover:bg-slate-50/60 transition">
-                          <td className="px-4 py-3.5">
-                            <div className="flex items-center gap-3">
-                              <div className="h-11 w-11 shrink-0 rounded-full border-2 border-[#16A6A1]/40 bg-[#142B49] text-white overflow-hidden flex items-center justify-center font-heading text-xs font-extrabold shadow-2xs">
-                                {s.hasPhoto ? (
-                                  /* eslint-disable-next-line @next/next/no-img-element */
-                                  <img
-                                    src={`/api/students/${s.id}/documents?type=photo`}
-                                    alt={s.fullName}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  <span>{initials}</span>
-                                )}
-                              </div>
-                              <div>
-                                <div className="font-bold text-[#142B49] flex items-center gap-1.5">
-                                  <span>{s.fullName}</span>
-                                  {s.registrationSource === "SELF_STUDENT" && (
-                                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                      Self
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="font-mono-code text-[11px] text-slate-500">
-                                  {s.studentCode}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5 text-xs">
-                            <div className="flex items-center gap-2 font-mono-code text-slate-800">
-                              <span>{s.mobileE164}</span>
-                              <a
-                                href={`tel:${s.mobileE164}`}
-                                className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-sans text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
-                              >
-                                <PhoneCall className="h-2.5 w-2.5" /> Call
-                              </a>
-                            </div>
-                            {s.email && <div className="text-[11px] text-slate-500 mt-0.5">{s.email}</div>}
-                          </td>
-                          <td className="px-4 py-3.5 text-xs">
-                            <div className="font-semibold text-[#142B49]">
-                              {s.assignedSeatNumber ? `Seat ${s.assignedSeatNumber}` : "Open / Unassigned"}
-                            </div>
-                            {s.joiningDate && (
-                              <div className="text-[11px] text-slate-500">Joined: {s.joiningDate}</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 text-xs space-x-2">
-                            {s.aadhaarLast4 && (
-                              <span className="font-mono-code text-slate-600">XXXX-{s.aadhaarLast4}</span>
-                            )}
-                            {s.hasPhoto && (
-                              <a
-                                href={`/api/students/${s.id}/documents?type=photo`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-[#16A6A1] font-bold hover:underline"
-                              >
-                                Photo
-                              </a>
-                            )}
-                            {s.hasAadhaarDoc && (
-                              <a
-                                href={`/api/students/${s.id}/documents?type=aadhaar`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-[#142B49] font-bold hover:underline"
-                              >
-                                Aadhaar
-                              </a>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 text-xs">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 font-bold ${
-                                s.status === "ACTIVE"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-slate-200 text-slate-700"
-                              }`}
-                            >
-                              {s.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedStudentProfile(s)}
-                              className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-bold text-[#142B49] hover:bg-slate-100"
-                            >
-                              <Eye className="h-3 w-3 text-[#16A6A1]" /> Details
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {selectedStudentProfile && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-                <div className="w-full max-w-lg rounded-3xl bg-white p-6 sm:p-7 airbnb-shadow space-y-5 relative">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedStudentProfile(null)}
-                    aria-label="Close student details"
-                    className="absolute top-4 right-4 rounded-full border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-
-                  <div className="flex flex-col items-center text-center border-b border-slate-100 pb-5">
-                    <div className="h-24 w-24 rounded-full border-4 border-[#16A6A1] bg-[#142B49] text-white overflow-hidden flex items-center justify-center font-heading text-2xl font-extrabold shadow-md">
-                      {selectedStudentProfile.hasPhoto ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={`/api/students/${selectedStudentProfile.id}/documents?type=photo`}
-                          alt={selectedStudentProfile.fullName}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span>
-                          {selectedStudentProfile.fullName
-                            .split(" ")
-                            .map((p) => p[0])
-                            .slice(0, 2)
-                            .join("")
-                            .toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="mt-3 font-heading text-xl font-extrabold text-[#142B49]">
-                      {selectedStudentProfile.fullName}
-                    </h3>
-                    <div className="mt-1 flex items-center gap-2 text-xs">
-                      <span className="font-mono-code font-bold text-[#16A6A1]">
-                        {selectedStudentProfile.studentCode}
-                      </span>
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800">
-                        {selectedStudentProfile.status}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="rounded-2xl bg-slate-50 p-3">
-                      <div className="text-slate-500">Mobile Number</div>
-                      <div className="mt-0.5 font-mono-code font-bold text-[#142B49]">
-                        {selectedStudentProfile.mobileE164}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-3">
-                      <div className="text-slate-500">Seat Allocation</div>
-                      <div className="mt-0.5 font-bold text-[#142B49]">
-                        {selectedStudentProfile.assignedSeatNumber
-                          ? `Seat ${selectedStudentProfile.assignedSeatNumber}`
-                          : "Open / Non-Reserved"}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-3">
-                      <div className="text-slate-500">Email</div>
-                      <div className="mt-0.5 font-semibold text-[#142B49] truncate">
-                        {selectedStudentProfile.email || "—"}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-3">
-                      <div className="text-slate-500">Joining Date</div>
-                      <div className="mt-0.5 font-semibold text-[#142B49]">
-                        {selectedStudentProfile.joiningDate || "—"}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-3">
-                      <div className="text-slate-500">Aadhaar Last 4</div>
-                      <div className="mt-0.5 font-mono-code font-semibold text-[#142B49]">
-                        {selectedStudentProfile.aadhaarLast4
-                          ? `XXXX-XXXX-${selectedStudentProfile.aadhaarLast4}`
-                          : "Not provided"}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-3">
-                      <div className="text-slate-500">Source</div>
-                      <div className="mt-0.5 font-semibold text-[#142B49]">
-                        {selectedStudentProfile.registrationSource || "STAFF"}
-                      </div>
-                    </div>
-                  </div>
-
-                  {selectedStudentProfile.notes && (
-                    <div className="rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">
-                      <strong className="text-[#142B49]">Plan &amp; Notes:</strong> {selectedStudentProfile.notes}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                    <div className="flex gap-2">
-                      {selectedStudentProfile.hasAadhaarDoc && (
-                        <a
-                          href={`/api/students/${selectedStudentProfile.id}/documents?type=aadhaar`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-full border border-slate-300 px-3.5 py-1.5 text-xs font-bold text-[#142B49] hover:bg-slate-50"
-                        >
-                          View Aadhaar Doc ↗
-                        </a>
-                      )}
-                      <a
-                        href={`tel:${selectedStudentProfile.mobileE164}`}
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
-                      >
-                        <PhoneCall className="h-3.5 w-3.5" /> Call Student
-                      </a>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAssignMemStudentId(selectedStudentProfile.id);
-                        setSelectedStudentProfile(null);
-                        handleTabChange("memberships");
-                      }}
-                      className="rounded-full bg-[#142B49] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#1b3a61]"
-                    >
-                      Manage Membership →
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-          </div>
-        )}
-
-        {tab === "memberships" && (
-          <div className="mt-6 space-y-6">
-            <div className="grid gap-4 md:grid-cols-2">
-              <form onSubmit={handleCreateMembershipPlan} className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-                <h2 className="text-base font-semibold">Create Membership Plan</h2>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    required
-                    value={newPlanName}
-                    onChange={(e) => setNewPlanName(e.target.value)}
-                    placeholder="Plan Name (e.g. Monthly Reserved)"
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <input
-                    required
-                    type="number"
-                    min={0}
-                    value={newPlanFeeRupees}
-                    onChange={(e) => setNewPlanFeeRupees(e.target.value)}
-                    placeholder="Fee ₹"
-                    className="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white"
-                  >
-                    Create Plan
-                  </button>
-                </div>
-              </form>
-
-              <form onSubmit={handleAssignMembership} className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-                <h2 className="text-base font-semibold">Assign Membership to Student</h2>
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    required
-                    value={assignMemStudentId}
-                    onChange={(e) => setAssignMemStudentId(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  >
-                    <option value="">Select student...</option>
-                    {studentsList.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.fullName} ({s.studentCode})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={assignMemPlanId}
-                    onChange={(e) => setAssignMemPlanId(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  >
-                    <option value="">Select plan...</option>
-                    {membershipPlansList.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} (₹{p.feePaise / 100})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
-                  >
-                    Assign
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">Plan</th>
-                    <th className="px-4 py-3">Period</th>
-                    <th className="px-4 py-3">Payable</th>
-                    <th className="px-4 py-3">Paid</th>
-                    <th className="px-4 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {membershipsList.map((m) => (
-                    <tr key={m.membership.id}>
-                      <td className="px-4 py-3 font-medium">
-                        {m.studentName} ({m.studentCode})
-                      </td>
-                      <td className="px-4 py-3">{m.membership.planNameSnapshot}</td>
-                      <td className="px-4 py-3">
-                        {m.membership.startDate} → {m.membership.endDate}
-                      </td>
-                      <td className="px-4 py-3">{formatMoney(m.membership.netPayablePaise)}</td>
-                      <td className="px-4 py-3">{formatMoney(m.membership.amountPaidPaise)}</td>
-                      <td className="px-4 py-3">{m.membership.paymentStatus}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-          </div>
+        {(tab === "students" || tab === "memberships") && (
+          <div className="mt-6">{renderStudentsAndPlansSection()}</div>
         )}
 
         {tab === "payments" && (
@@ -2426,66 +3175,93 @@ export default function LibraryOwnerDashboardPage() {
         )}
 
         {tab === "reports" && (
-          <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="mt-6 lw-data-panel p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">Financial &amp; Operational Reports</h2>
+              <div>
+                <h2 className="font-heading text-base font-extrabold text-[#34445D]">
+                  Financial &amp; Operational Reports
+                </h2>
+                <p className="text-xs text-[#69778A]">
+                  Live branch occupancy, revenue ledger totals &amp; owner export controls
+                </p>
+              </div>
               {!isOwner && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-bold text-amber-900">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C98732]/12 border border-[#C98732]/30 px-3 py-1 text-xs font-bold text-[#C98732]">
                   <Lock className="h-3.5 w-3.5" /> View-Only (Only Owner Can Download Reports)
                 </span>
               )}
             </div>
             {branchReport && (
-              <div className="grid gap-3 sm:grid-cols-4 text-xs">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-slate-500">Active Students</div>
-                  <div className="mt-1 text-lg font-extrabold text-[#142B49]">
-                    {branchReport.students.active}
+              <>
+                <div className="grid gap-3 sm:grid-cols-4 text-xs tabular-nums">
+                  <div className="rounded-xl border border-[#34445D]/10 bg-[#EEECE5]/75 p-3.5">
+                    <div className="text-[#69778A]">Active Students</div>
+                    <div className="mt-1 text-lg font-extrabold text-[#34445D]">
+                      {branchReport.students.active}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#34445D]/10 bg-[#EEECE5]/75 p-3.5">
+                    <div className="text-[#69778A]">Seat Occupancy</div>
+                    <div className="mt-1 text-lg font-extrabold text-[#315CDB]">
+                      {branchReport.seats.occupied} / {branchReport.seats.total}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#34445D]/10 bg-[#EEECE5]/75 p-3.5">
+                    <div className="text-[#69778A]">Today&apos;s Collection</div>
+                    <div className="mt-1 text-lg font-extrabold text-[#258B69]">
+                      {formatMoney(branchReport.finance.dailyCollectionPaise)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#34445D]/10 bg-[#EEECE5]/75 p-3.5">
+                    <div className="text-[#69778A]">Monthly Revenue</div>
+                    <div className="mt-1 text-lg font-extrabold text-[#34445D]">
+                      {formatMoney(branchReport.finance.monthlyRevenuePaise)}
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-slate-500">Seat Occupancy</div>
-                  <div className="mt-1 text-lg font-extrabold text-[#142B49]">
-                    {branchReport.seats.occupied} / {branchReport.seats.total}
+
+                <div className="rounded-xl border border-[#34445D]/10 bg-[#EEECE5]/65 p-4 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#34445D]">
+                      Seat Capacity Utilization ({branchReport.seats.occupancyPct}%)
+                    </span>
+                    <span className="text-[#69778A] tabular-nums">
+                      Available: {branchReport.seats.available} • Occupied:{" "}
+                      {branchReport.seats.occupied}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-white">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#315CDB] to-[#78B7DE]"
+                      style={{ width: `${Math.min(100, branchReport.seats.occupancyPct)}%` }}
+                    />
                   </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-slate-500">Today&apos;s Collection</div>
-                  <div className="mt-1 text-lg font-extrabold text-emerald-700">
-                    {formatMoney(branchReport.finance.dailyCollectionPaise)}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-slate-500">Monthly Revenue</div>
-                  <div className="mt-1 text-lg font-extrabold text-[#142B49]">
-                    {formatMoney(branchReport.finance.monthlyRevenuePaise)}
-                  </div>
-                </div>
-              </div>
+              </>
             )}
             {isOwner ? (
               <div className="flex flex-wrap gap-3">
                 <a
                   href={`/api/reports/export?format=csv&branchId=${selectedBranchId}`}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+                  className="lw-btn-primary inline-flex items-center px-4 py-2 text-sm"
                 >
                   {tCommon("exportCsv")}
                 </a>
                 <a
                   href={`/api/reports/export?format=xlsx&branchId=${selectedBranchId}`}
-                  className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white"
+                  className="lw-btn-secondary inline-flex items-center px-4 py-2 text-sm font-semibold text-[#258B69]"
                 >
                   {tCommon("exportXlsx")}
                 </a>
                 <a
                   href={`/api/reports/export?format=pdf&branchId=${selectedBranchId}`}
-                  className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white"
+                  className="lw-btn-secondary inline-flex items-center px-4 py-2 text-sm font-semibold text-[#315CDB]"
                 >
                   {tCommon("exportPdf")}
                 </a>
               </div>
             ) : (
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-[#69778A]">
                 Report file downloads (CSV, Excel, PDF) are restricted to the Library Owner.
               </p>
             )}
@@ -2845,14 +3621,28 @@ export default function LibraryOwnerDashboardPage() {
                     used: orgCtx.subscription.usage.staff_accounts,
                     max: orgCtx.subscription.entitlements.limits.max_staff_accounts,
                   },
-                ].map((q) => (
-                  <div key={q.label} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                    <div className="text-xs font-medium text-slate-500">{q.label}</div>
-                    <div className="mt-1 text-lg font-bold text-[#142B49]">
-                      {q.used} / {q.max === null ? "Unlimited" : q.max}
+                ].map((q) => {
+                  const pct =
+                    q.max && q.max > 0 ? Math.min(100, Math.round((q.used / q.max) * 100)) : null;
+                  return (
+                    <div key={q.label} className="rounded-xl border border-[#34445D]/10 bg-[#EEECE5]/75 p-4 space-y-2">
+                      <div className="text-xs font-medium text-[#69778A]">{q.label}</div>
+                      <div className="text-lg font-bold text-[#34445D] tabular-nums">
+                        {q.used} / {q.max === null ? "Unlimited" : q.max}
+                      </div>
+                      {pct !== null && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white">
+                          <div
+                            className={`h-full rounded-full ${
+                              pct >= 95 ? "bg-[#C98732]" : "bg-[#315CDB]"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -2919,21 +3709,21 @@ export default function LibraryOwnerDashboardPage() {
                         key={plan.id}
                         className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${
                           isRecommended
-                            ? "border-[#FF385C] bg-rose-50/20 ring-1 ring-rose-200"
-                            : "border-slate-200 bg-slate-50/40"
+                            ? "border-[#315CDB] bg-[#E6EFF9]/55 ring-1 ring-[#315CDB]/25"
+                            : "border-[#34445D]/10 bg-[#EEECE5]/65"
                         }`}
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-heading text-base font-extrabold text-[#142B49]">
+                            <span className="font-heading text-base font-extrabold text-[#34445D]">
                               {plan.displayName}
                             </span>
                             {isCurrent ? (
-                              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <span className="rounded-full bg-[#258B69]/12 border border-[#258B69]/30 px-2.5 py-0.5 text-[11px] font-bold text-[#258B69]">
                                 Active Plan
                               </span>
                             ) : isRecommended ? (
-                              <span className="rounded-full bg-[#FF385C] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                              <span className="rounded-full bg-[#D7AE78]/28 border border-[#D7AE78]/50 px-2.5 py-0.5 text-[11px] font-bold text-[#34445D]">
                                 Upgrade Pick
                               </span>
                             ) : null}
@@ -2969,10 +3759,10 @@ export default function LibraryOwnerDashboardPage() {
                           }
                           className={`w-full rounded-xl px-4 py-2.5 text-xs font-bold transition ${
                             isCurrent || !isOwner
-                              ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                              ? "bg-[#EEECE5] text-[#929BA8] cursor-not-allowed"
                               : isRecommended
-                                ? "bg-gradient-to-r from-[#FF385C] to-rose-600 text-white hover:opacity-95"
-                                : "bg-[#142B49] text-white hover:bg-[#1c3b63]"
+                                ? "lw-btn-primary"
+                                : "lw-btn-secondary font-semibold"
                           } disabled:opacity-60`}
                         >
                           {!isOwner
@@ -3137,72 +3927,7 @@ export default function LibraryOwnerDashboardPage() {
         )}
 
         {tab === "requests" && (
-          <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-            <h2 className="text-base font-semibold">Student Extension &amp; Renewal Grace Requests</h2>
-            {extRequests.length === 0 ? (
-              <p className="text-sm text-slate-500">No student extension requests for this branch yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2">Student</th>
-                      <th className="px-3 py-2">Request Type</th>
-                      <th className="px-3 py-2">Requested Days / Date</th>
-                      <th className="px-3 py-2">Reason</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {extRequests.map((item) => (
-                      <tr key={item.request.id}>
-                        <td className="px-3 py-2.5 font-medium">
-                          {item.studentName} ({item.studentCode})
-                          <div className="text-[11px] text-slate-500">
-                            {item.planName} • Ends {item.currentEndDate}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-xs font-semibold">
-                          {item.request.requestType === "MEMBERSHIP_EXTEND"
-                            ? "Membership Date Extension"
-                            : "Renewal Due-Date Extension"}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs">
-                          {item.request.requestedDays ? `${item.request.requestedDays} days` : ""}{" "}
-                          {item.request.requestedUntilDate ? `→ ${item.request.requestedUntilDate}` : ""}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs max-w-xs">{item.request.reason}</td>
-                        <td className="px-3 py-2.5 text-xs font-bold">{item.request.status}</td>
-                        <td className="px-3 py-2.5 space-x-2">
-                          {item.request.status === "PENDING" ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleReviewRequest(item.request.id, "APPROVE")}
-                                className="rounded bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleReviewRequest(item.request.id, "DENY")}
-                                className="rounded bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700"
-                              >
-                                Deny
-                              </button>
-                            </>
-                          ) : (
-                            <span className="text-xs text-slate-400">Reviewed</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          <div className="mt-6">{renderExtensionRequestsSection()}</div>
         )}
 
         {tab === "privacy" && (
@@ -3256,7 +3981,32 @@ export default function LibraryOwnerDashboardPage() {
             </div>
           </div>
         )}
-      </main>
-    </div>
+        </main>
+
+        {/* Mobile Sticky Bottom Quick-Jump Dock (lg:hidden) */}
+        <nav
+          aria-label="Mobile quick sections"
+          className="fixed bottom-0 inset-x-0 z-30 lg:hidden border-t border-[#E5E5E2] bg-white/95 backdrop-blur-xl px-2 py-1.5 flex items-center justify-around shadow-[0_-8px_24px_-12px_rgba(23,26,35,0.12)]"
+        >
+          {[
+            { id: "sec-summary", label: "Home", icon: BarChart3 },
+            { id: "sec-slots", label: "Slots", icon: Sun },
+            { id: "sec-enquiries", label: "Enquiries", icon: UserCheck },
+            { id: "sec-seats", label: "Seats", icon: Armchair },
+            { id: "sec-students", label: "Students", icon: Users },
+          ].map((navItem) => (
+            <button
+              key={navItem.id}
+              type="button"
+              onClick={() => scrollToOverviewSection(navItem.id)}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-bold text-[#646A75] hover:text-[#365CFF] active:scale-95 transition"
+            >
+              <navItem.icon className="h-4 w-4 text-[#365CFF]" />
+              <span>{navItem.label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+    </MotionConfig>
   );
 }

@@ -116,14 +116,26 @@ export const otpVerifications = pgTable(
   "otp_verifications",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    purpose: text("purpose").notNull(), // ORG_REGISTRATION | MOBILE_LOGIN | EMAIL_VERIFY | PASSWORD_RESET
+    organizationId: uuid("organization_id").references(() => organizations.id, {
+      onDelete: "cascade",
+    }),
+    channel: text("channel").notNull().default("email"), // email | mobile
+    purpose: text("purpose").notNull(), // MEMBER_REGISTRATION | ORG_REGISTRATION | EMAIL_LOGIN | EMAIL_VERIFY | PASSWORD_RESET | MOBILE_LOGIN
     targetValue: text("target_value").notNull(),
     otpHash: text("otp_hash").notNull(),
     attempts: integer("attempts").notNull().default(0),
     maxAttempts: integer("max_attempts").notNull().default(5),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    proofJti: text("proof_jti"),
+    proofConsumedAt: timestamp("proof_consumed_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("idx_otp_target_purpose").on(table.targetValue, table.purpose, table.createdAt)]
 );
+
+export const rateLimitBuckets = pgTable("rate_limit_buckets", {
+  bucketKey: text("bucket_key").primaryKey(),
+  hits: integer("hits").notNull().default(1),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});

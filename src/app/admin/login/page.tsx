@@ -39,7 +39,7 @@ export default function AdminLoginPage() {
     <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 text-slate-100 shadow-xl">
         <Link href="/" className="text-xs font-semibold text-blue-400 hover:underline">
-          ← Back to LibraryOS India
+          ← Back to ChapterAtoZ
         </Link>
         <div className="mt-4 flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600/20 text-blue-400">
@@ -65,7 +65,7 @@ export default function AdminLoginPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@libraryos.in"
+              placeholder="admin@chapteratoz.in"
               className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
             />
           </div>

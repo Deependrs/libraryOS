@@ -62,7 +62,7 @@ export function StudentMonthlyBillingCard({
 }: Props) {
   const [showPayPanel, setShowPayPanel] = useState(false);
   const [payProvider, setPayProvider] = useState<"RAZORPAY" | "CASHFREE" | "CASH">("CASH");
-  const [cashMethod, setCashMethod] = useState<"BRANCH_MANAGER" | "DROP_BOX">("BRANCH_MANAGER");
+  const [cashMethod] = useState<"BRANCH_MANAGER">("BRANCH_MANAGER");
   const [envelopeNote, setEnvelopeNote] = useState("");
   const [payBusy, setPayBusy] = useState(false);
 
@@ -133,13 +133,15 @@ export function StudentMonthlyBillingCard({
           });
         }
         const Rzp = (
-          window as unknown as { Razorpay: new (opts: Record<string, unknown>) => { open: () => void } }
+          window as unknown as {
+            Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+          }
         ).Razorpay;
         const rzp = new Rzp({
           key: j.data.keyId,
           amount: j.data.amountPaise,
           currency: "INR",
-          name: libraryName || "LibraryOS",
+          name: libraryName || "ChapterAtoZ Libraries",
           description: `${primaryMembership.planNameSnapshot} (Manual Monthly Payment)`,
           order_id: j.data.gatewayOrderId,
           prefill: {
@@ -173,10 +175,56 @@ export function StudentMonthlyBillingCard({
           },
         });
         rzp.open();
-      } else {
-        onNotice(
-          `Cashfree Order ${j.data.gatewayOrderId} created (Session ID: ${j.data.paymentSessionId}). Complete payment & verify.`
-        );
+      } else if (j.data.paymentSessionId) {
+        const cfWin = window as unknown as {
+          Cashfree?: (opts: { mode: "sandbox" | "production" }) => {
+            checkout: (opts: {
+              paymentSessionId: string;
+              redirectTarget: "_modal" | "_self";
+            }) => Promise<unknown>;
+          };
+        };
+        if (!cfWin.Cashfree) {
+          await new Promise<void>((resolve, reject) => {
+            const s = document.createElement("script");
+            s.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+            s.onload = () => resolve();
+            s.onerror = () => reject(new Error("Failed to load Cashfree checkout SDK"));
+            document.body.appendChild(s);
+          });
+        }
+        const CashfreeFn = cfWin.Cashfree;
+        if (CashfreeFn) {
+          const cf = CashfreeFn({
+            mode: j.data.environment === "production" ? "production" : "sandbox",
+          });
+          await cf.checkout({
+            paymentSessionId: j.data.paymentSessionId,
+            redirectTarget: "_modal",
+          });
+          const vRes = await fetch("/api/student/payments/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              provider: "CASHFREE",
+              gatewayOrderId: j.data.gatewayOrderId,
+            }),
+          });
+          const vJson = await vRes.json();
+          if (!vJson.success) {
+            onError(
+              vJson.error?.message || "Cashfree verification pending. Please refresh in a moment."
+            );
+          } else {
+            onNotice("Cashfree payment verified! Membership activated & receipt generated.");
+            setShowPayPanel(false);
+            onUpdated();
+          }
+        } else {
+          onNotice(
+            `Cashfree Order ${j.data.gatewayOrderId} created (Session ID: ${j.data.paymentSessionId}). Complete payment & verify.`
+          );
+        }
       }
     } catch (err) {
       onError(err instanceof Error ? err.message : "Payment failed");
@@ -185,30 +233,20 @@ export function StudentMonthlyBillingCard({
     }
   }
 
-  async function handleMarkEnvelopeDropped(cashRequestId: string) {
-    onError("");
-    const res = await fetch("/api/student/payments/cash-request", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cashRequestId }),
-    });
-    const j = await res.json();
-    if (!j.success) return onError(j.error?.message || "Update failed");
-    onNotice("Marked cash envelope as submitted in Drop Box. Awaiting physical verification.");
-    onUpdated();
-  }
-
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4 airbnb-card-shadow">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-            <IndianRupee className="h-4 w-4 text-[#FF385C]" />
-            Monthly Payment &amp; Dues (Manual Monthly Billing — No AutoPay)
+    <section className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-5 sm:p-7 space-y-5 shadow-[0_14px_36px_-24px_rgba(23,26,35,0.12)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E5E5E2]">
+        <div className="space-y-1">
+          <h2 className="text-base font-extrabold text-[#171A23] flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] text-[#365CFF]">
+              <IndianRupee className="h-3.5 w-3.5" />
+            </span>
+            Monthly Payment &amp; Dues (Manual Billing — No AutoPay)
           </h2>
-          <p className="text-xs text-slate-500">
-            Due Date: <strong>{nextPaymentDueDate || "—"}</strong> • Last Payment:{" "}
-            <strong>
+          <p className="text-xs text-[#646A75]">
+            Due Date: <strong className="text-[#171A23]">{nextPaymentDueDate || "—"}</strong> • Last
+            Payment:{" "}
+            <strong className="text-[#171A23]">
               {lastPayment
                 ? `₹${Math.round(lastPayment.amountPaise / 100)} (${lastPayment.paymentMethod})`
                 : "None yet"}
@@ -216,12 +254,14 @@ export function StudentMonthlyBillingCard({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3.5">
           <div className="text-right">
-            <div className="text-[10px] font-bold uppercase text-slate-500">Outstanding</div>
+            <div className="font-mono text-[10px] font-bold uppercase text-[#646A75]">
+              Outstanding
+            </div>
             <div
               className={`text-lg font-extrabold ${
-                outstandingPaise > 0 ? "text-rose-600" : "text-emerald-700"
+                outstandingPaise > 0 ? "text-[#F18B82]" : "text-[#365CFF]"
               }`}
             >
               ₹{Math.round(outstandingPaise / 100)}
@@ -233,15 +273,15 @@ export function StudentMonthlyBillingCard({
               type="button"
               disabled={!canPayNow}
               onClick={() => canPayNow && setShowPayPanel((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold transition ${
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition ${
                 canPayNow
-                  ? "bg-gradient-to-r from-[#FF385C] to-[#E61E4D] text-white shadow-sm hover:opacity-95"
-                  : "bg-slate-200 text-slate-500 cursor-not-allowed"
+                  ? "bg-[#365CFF] text-white shadow-[0_10px_20px_-6px_rgba(54,92,255,0.45)] hover:bg-[#2a4de0]"
+                  : "border border-[#E5E5E2] bg-[#F0F0EE] text-[#8A9099] cursor-not-allowed"
               }`}
             >
               {!canPayNow && <Lock className="h-3.5 w-3.5" />}
               {!canPayNow
-                ? "Paid (Pay Now Locked)"
+                ? "Paid (Locked)"
                 : outstandingPaise > 0
                   ? "PAY NOW"
                   : "PAY NOW (RENEW)"}
@@ -251,13 +291,14 @@ export function StudentMonthlyBillingCard({
       </div>
 
       {primaryMembership && !canPayNow && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-semibold text-emerald-800">
-          Your monthly fee is paid. <strong>Pay Now</strong> unlocks automatically 2 days before your due date ({primaryMembership.endDate}).
+        <div className="rounded-2xl border border-[#C9EA45]/60 bg-[#C9EA45]/20 px-4 py-2.5 text-xs font-semibold text-[#171A23]">
+          Your monthly fee is paid. <strong>Pay Now</strong> unlocks automatically 2 days before your
+          due date ({primaryMembership.endDate}).
         </div>
       )}
 
       {activeCashReq && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+        <div className="rounded-2xl border border-[#F18B82]/50 bg-[#F7F7F5] p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#171A23]">
           <div>
             <span className="font-extrabold">
               ID: <span className="font-mono">{activeCashReq.paymentCode}</span> • ₹
@@ -265,88 +306,77 @@ export function StudentMonthlyBillingCard({
             </span>{" "}
             • {activeCashReq.status.replace(/_/g, " ")}
           </div>
-          {activeCashReq.collectionMethod === "DROP_BOX" &&
-            activeCashReq.status === "CASH_PENDING" && (
-              <button
-                type="button"
-                onClick={() => handleMarkEnvelopeDropped(activeCashReq.id)}
-                className="rounded-full bg-slate-900 px-3 py-1 text-[11px] font-bold text-white"
-              >
-                Mark Envelope Dropped
-              </button>
-            )}
+          <span className="font-semibold text-[#365CFF]">Pay at Branch Desk with Payment ID</span>
         </div>
       )}
 
       {showPayPanel && canPayNow && primaryMembership && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
-          <div className="grid gap-2 sm:grid-cols-3 text-xs">
+        <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-3.5">
+          <div className="grid gap-2.5 sm:grid-cols-3 text-xs">
             <button
               type="button"
               onClick={() => setPayProvider("CASH")}
-              className={`flex items-center gap-1.5 rounded-xl border p-2.5 text-left font-bold ${
+              className={`flex items-center gap-2 rounded-xl border p-3 text-left font-bold transition ${
                 payProvider === "CASH"
-                  ? "border-[#FF385C] bg-white ring-1 ring-[#FF385C]"
-                  : "border-slate-200 bg-white"
+                  ? "border-[#365CFF] bg-[#FFFFFF] ring-1 ring-[#365CFF]"
+                  : "border-[#E5E5E2] bg-[#FFFFFF]"
               }`}
             >
-              <Banknote className="h-4 w-4 text-emerald-700" /> Cash
+              <Banknote className="h-4 w-4 text-[#365CFF]" /> Cash
             </button>
             <button
               type="button"
               onClick={() => setPayProvider("RAZORPAY")}
-              className={`flex items-center gap-1.5 rounded-xl border p-2.5 text-left font-bold ${
+              className={`flex items-center gap-2 rounded-xl border p-3 text-left font-bold transition ${
                 payProvider === "RAZORPAY"
-                  ? "border-[#FF385C] bg-white ring-1 ring-[#FF385C]"
-                  : "border-slate-200 bg-white"
+                  ? "border-[#365CFF] bg-[#FFFFFF] ring-1 ring-[#365CFF]"
+                  : "border-[#E5E5E2] bg-[#FFFFFF]"
               }`}
             >
-              <CreditCard className="h-4 w-4 text-blue-700" /> Razorpay UPI/Card
+              <CreditCard className="h-4 w-4 text-[#7551E8]" /> Razorpay UPI/Card
             </button>
             <button
               type="button"
               onClick={() => setPayProvider("CASHFREE")}
-              className={`flex items-center gap-1.5 rounded-xl border p-2.5 text-left font-bold ${
+              className={`flex items-center gap-2 rounded-xl border p-3 text-left font-bold transition ${
                 payProvider === "CASHFREE"
-                  ? "border-[#FF385C] bg-white ring-1 ring-[#FF385C]"
-                  : "border-slate-200 bg-white"
+                  ? "border-[#365CFF] bg-[#FFFFFF] ring-1 ring-[#365CFF]"
+                  : "border-[#E5E5E2] bg-[#FFFFFF]"
               }`}
             >
-              <CreditCard className="h-4 w-4 text-indigo-700" /> Cashfree
+              <CreditCard className="h-4 w-4 text-[#171A23]" /> Cashfree
             </button>
           </div>
 
           {payProvider === "CASH" && (
-            <div className="grid gap-2 sm:grid-cols-2 text-xs">
-              <select
-                value={cashMethod}
-                onChange={(e) => setCashMethod(e.target.value as "BRANCH_MANAGER" | "DROP_BOX")}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5"
-              >
-                <option value="BRANCH_MANAGER">A. Branch Manager Collection</option>
-                <option value="DROP_BOX">B. Secure Cash Drop Box</option>
-              </select>
+            <div className="grid gap-2.5 sm:grid-cols-2 text-xs">
+              <div className="rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3.5 py-2.5 font-semibold text-[#171A23] flex items-center">
+                Cash at Branch Desk (Branch Manager)
+              </div>
               <input
                 value={envelopeNote}
                 onChange={(e) => setEnvelopeNote(e.target.value)}
                 placeholder="Optional note..."
-                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5"
+                className="rounded-xl border border-[#E5E5E2] bg-[#FFFFFF] px-3.5 py-2 text-[#171A23] placeholder:text-[#8A9099] outline-none focus:border-[#365CFF]"
               />
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              Payable: ₹
-              {Math.round(
-                (outstandingPaise > 0 ? outstandingPaise : primaryMembership.netPayablePaise) / 100
-              )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-[#646A75]">
+              Payable:{" "}
+              <strong className="text-[#171A23]">
+                ₹
+                {Math.round(
+                  (outstandingPaise > 0 ? outstandingPaise : primaryMembership.netPayablePaise) / 100
+                )}
+              </strong>
             </span>
             <button
               type="button"
               disabled={payBusy}
               onClick={handleStartPayment}
-              className="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="rounded-full bg-[#365CFF] px-5 py-2 text-xs font-bold text-white hover:bg-[#2a4de0] disabled:opacity-50 transition"
             >
               {payBusy
                 ? "Processing..."
@@ -359,55 +389,107 @@ export function StudentMonthlyBillingCard({
       )}
 
       <div>
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
-          Payment History
+        <h3 className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#646A75] mb-3">
+          Payment History &amp; Bilingual PDF Receipts
         </h3>
         {payments.length === 0 ? (
-          <p className="text-xs text-slate-500">No verified payments recorded yet.</p>
+          <p className="text-xs text-[#646A75]">No verified payments recorded yet.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-[11px] uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Receipt</th>
-                  <th className="px-3 py-2">Amount</th>
-                  <th className="px-3 py-2">Method</th>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">PDF</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {payments.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-3 py-2 font-mono font-bold">
+          <>
+            {/* Mobile Compact Cards */}
+            <div className="sm:hidden space-y-2.5">
+              {payments.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-3.5 space-y-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-[#171A23]">
                       {p.receiptNumber || p.id.slice(0, 8)}
-                    </td>
-                    <td className="px-3 py-2 font-bold">₹{Math.round(p.amountPaise / 100)}</td>
-                    <td className="px-3 py-2">{p.paymentMethod}</td>
-                    <td className="px-3 py-2">{new Date(p.paidAt).toISOString().slice(0, 10)}</td>
-                    <td className="px-3 py-2 font-bold text-emerald-700">{p.status}</td>
-                    <td className="px-3 py-2 space-x-2">
-                      <a
-                        href={`/api/student/payments/${p.id}/receipt?format=pdf&lang=en`}
-                        target="_blank"
-                        className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline"
-                      >
-                        <Download className="h-3 w-3" /> EN
-                      </a>
-                      <a
-                        href={`/api/student/payments/${p.id}/receipt?format=pdf&lang=hi`}
-                        target="_blank"
-                        className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline"
-                      >
-                        <Download className="h-3 w-3" /> HI
-                      </a>
-                    </td>
+                    </span>
+                    <span className="font-extrabold text-[#171A23]">
+                      ₹{Math.round(p.amountPaise / 100)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-[#646A75]">
+                    <span>
+                      {p.paymentMethod} · {new Date(p.paidAt).toISOString().slice(0, 10)}
+                    </span>
+                    <span className="font-bold text-[#365CFF]">{p.status}</span>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <a
+                      href={`/api/student/payments/${p.id}/receipt?format=pdf&lang=en`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 inline-flex min-h-[36px] items-center justify-center gap-1 rounded-full border border-[#E5E5E2] bg-[#FFFFFF] font-bold text-[#365CFF]"
+                    >
+                      <Download className="h-3 w-3" /> Receipt (EN)
+                    </a>
+                    <a
+                      href={`/api/student/payments/${p.id}/receipt?format=pdf&lang=hi`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 inline-flex min-h-[36px] items-center justify-center gap-1 rounded-full border border-[#E5E5E2] bg-[#FFFFFF] font-bold text-[#171A23]"
+                    >
+                      <Download className="h-3 w-3" /> Receipt (HI)
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop & Tablet Table */}
+            <div className="hidden sm:block overflow-x-auto rounded-2xl border border-[#E5E5E2]">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F7F7F5] text-[10px] font-mono uppercase tracking-wider text-[#646A75]">
+                  <tr>
+                    <th className="px-4 py-3">Receipt</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Method</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">PDF</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#E5E5E2] bg-[#FFFFFF]">
+                  {payments.map((p) => (
+                    <tr key={p.id} className="hover:bg-[#F7F7F5] transition">
+                      <td className="px-4 py-3 font-mono font-bold text-[#171A23]">
+                        {p.receiptNumber || p.id.slice(0, 8)}
+                      </td>
+                      <td className="px-4 py-3 font-extrabold text-[#171A23]">
+                        ₹{Math.round(p.amountPaise / 100)}
+                      </td>
+                      <td className="px-4 py-3 text-[#646A75]">{p.paymentMethod}</td>
+                      <td className="px-4 py-3 text-[#646A75]">
+                        {new Date(p.paidAt).toISOString().slice(0, 10)}
+                      </td>
+                      <td className="px-4 py-3 font-bold text-[#365CFF]">{p.status}</td>
+                      <td className="px-4 py-3 space-x-3">
+                        <a
+                          href={`/api/student/payments/${p.id}/receipt?format=pdf&lang=en`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-[#365CFF] hover:underline"
+                        >
+                          <Download className="h-3 w-3" /> EN
+                        </a>
+                        <a
+                          href={`/api/student/payments/${p.id}/receipt?format=pdf&lang=hi`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-[#171A23] hover:text-[#365CFF] hover:underline"
+                        >
+                          <Download className="h-3 w-3" /> HI
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </section>

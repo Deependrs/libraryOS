@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 164" fill="none">
+  <defs>
+    <linearGradient id="cazp-blue-violet" x1="16" y1="22" x2="110" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#365CFF"/>
+      <stop offset="55%" stop-color="#5356F4"/>
+      <stop offset="100%" stop-color="#7551E8"/>
+    </linearGradient>
+    <linearGradient id="cazp-sky-blue" x1="36" y1="26" x2="96" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#62B9F0"/>
+      <stop offset="100%" stop-color="#365CFF"/>
+    </linearGradient>
+    <linearGradient id="cazp-orange" x1="88" y1="24" x2="108" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB463"/>
+      <stop offset="100%" stop-color="#F39A43"/>
+    </linearGradient>
+    <linearGradient id="cazp-word-grad" x1="340" y1="40" x2="510" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#365CFF"/>
+      <stop offset="100%" stop-color="#7551E8"/>
+    </linearGradient>
+  </defs>
+
+  <path d="M90.5 40.2C83.2 32.8 72.9 28.5 61.5 28.5C38.6 28.5 21 45.8 21 70C21 94.2 38.6 111.5 61.5 111.5C73.4 111.5 83.8 106.9 91.2 99.1C94.2 95.9 93.9 90.8 90.6 87.9C87.4 85.1 82.5 85.5 79.5 88.6C74.8 93.5 68.5 96.2 61.5 96.2C47.5 96.2 36.8 85.3 36.8 70C36.8 54.7 47.5 43.8 61.5 43.8C68.2 43.8 74.3 46.3 79 50.9C82.1 53.9 87 54 90.1 51C93.3 48 93.5 43.2 90.5 40.2Z" fill="url(#cazp-blue-violet)"/>
+  <path d="M56.5 53.2C56.5 50.4 59.6 48.7 62 50.2L91.6 68.6C93.8 70 93.8 73.2 91.6 74.6L62 93C59.6 94.5 56.5 92.8 56.5 90V53.2Z" fill="url(#cazp-sky-blue)"/>
+  <path d="M56.5 53.2C56.5 50.4 59.6 48.7 62 50.2L77.5 59.8L56.5 72.5V53.2Z" fill="#FFFFFF" fill-opacity="0.24"/>
+  <circle cx="98" cy="34" r="10.5" fill="url(#cazp-orange)"/>
+
+  <text x="136" y="84" font-family="Manrope, Plus Jakarta Sans, Inter, system-ui, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.6" fill="#202B50">Chapter<tspan fill="url(#cazp-word-grad)">AtoZ</tspan></text>
+  <text x="138" y="114" font-family="Manrope, Inter, system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="4.2" fill="#202B50" opacity="0.72">LEARN  •  PRACTICE  •  GROW</text>
+</svg>

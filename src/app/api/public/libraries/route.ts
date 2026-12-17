@@ -3,6 +3,7 @@ import { and, asc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { getAdminDb } from "@/db/client";
 import { organizations, branches, seats, seatCategories, branchPhotos, libraryOffers } from "@/db/schema";
 import { fail, ok } from "@/lib/api-response";
+import { extractBranchFacilities } from "@/lib/facilities";
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
@@ -174,6 +175,7 @@ export async function GET(req: NextRequest) {
         state: r.state,
         pinCode: r.pinCode,
         openingHours: r.openingHours,
+        facilities: extractBranchFacilities(r.openingHours),
         demoEnabled: r.demoEnabled,
         demoIsFree: r.demoIsFree,
         demoFeePaise: Number(r.demoFeePaise ?? 0),

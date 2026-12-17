@@ -1,7 +1,7 @@
 {
   "common": {
-    "appName": "LibraryOS India",
-    "tagline": "Multi-Tenant Library, Reading Room & Study Hall Management SaaS",
+    "appName": "ChapterAtoZ",
+    "tagline": "Manage reading rooms, seats, shifts and payments—and help students discover study spaces.",
     "save": "Save",
     "cancel": "Cancel",
     "create": "Create",
@@ -41,10 +41,10 @@
     "upcomingRenewals": "Renewals (7d)"
   },
   "auth": {
-    "loginTitle": "Sign in to LibraryOS India",
+    "loginTitle": "Sign in to ChapterAtoZ",
     "registerTitle": "Register Your Library (7-Day Free Trial)",
     "adminLoginTitle": "Platform Super Admin Portal",
-    "sendOtp": "Send Mobile OTP",
+    "sendOtp": "Send Email OTP",
     "verifyOtp": "Verify OTP",
     "signIn": "Sign In"
   }

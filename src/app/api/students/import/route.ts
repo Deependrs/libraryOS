@@ -49,6 +49,9 @@ async function parseMultipartUpload(req: NextRequest) {
   if (!file || !(file instanceof File)) {
     throw new AppError("VALIDATION_ERROR", "CSV or Excel file is required", 400);
   }
+  if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+    throw new AppError("VALIDATION_ERROR", "Import file must be between 1 byte and 5 MB", 400);
+  }
 
   let rawObjects: Array<Record<string, string>> = [];
   const fileName = file.name.toLowerCase();

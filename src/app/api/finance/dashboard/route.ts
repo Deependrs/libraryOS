@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { withTenant } from "@/db/client";
 import {
@@ -176,6 +176,68 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      const payAggRows = await tx
+        .select({
+          branchId: payments.branchId,
+          branchName: branches.name,
+          grossPaise: sql<number>`COALESCE(SUM(CASE WHEN ${payments.status} IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED') THEN ${payments.amountPaise} ELSE 0 END), 0)::bigint`,
+          onlinePaise: sql<number>`COALESCE(SUM(CASE WHEN ${payments.status} IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED') AND ${payments.paymentMethod} IN ('RAZORPAY','CASHFREE','OTHER_GATEWAY') THEN ${payments.amountPaise} ELSE 0 END), 0)::bigint`,
+          cashPaise: sql<number>`COALESCE(SUM(CASE WHEN ${payments.status} IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED') AND ${payments.paymentMethod} = 'CASH' THEN ${payments.amountPaise} ELSE 0 END), 0)::bigint`,
+          feePaise: sql<number>`COALESCE(SUM(CASE WHEN ${payments.status} IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED') THEN ${payments.gatewayFeePaise} ELSE 0 END), 0)::bigint`,
+          gstPaise: sql<number>`COALESCE(SUM(CASE WHEN ${payments.status} IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED') THEN ${payments.gatewayGstPaise} ELSE 0 END), 0)::bigint`,
+          netPaise: sql<number>`COALESCE(SUM(CASE WHEN ${payments.status} IN ('COMPLETED','PARTIALLY_REFUNDED','REFUNDED') THEN ${payments.netSettlementPaise} ELSE 0 END), 0)::bigint`,
+        })
+        .from(payments)
+        .innerJoin(branches, eq(payments.branchId, branches.id))
+        .where(
+          and(
+            eq(payments.organizationId, ctx.organizationId),
+            authBranchFilter(payments.branchId),
+            fromDate ? gte(payments.paidAt, fromDate) : undefined,
+            toDate ? lte(payments.paidAt, toDate) : undefined
+          )
+        )
+        .groupBy(payments.branchId, branches.name);
+
+      const refundAggRows = await tx
+        .select({
+          branchId: refunds.branchId,
+          branchName: branches.name,
+          totalRefundPaise: sql<number>`COALESCE(SUM(${refunds.amountPaise}), 0)::bigint`,
+        })
+        .from(refunds)
+        .innerJoin(branches, eq(refunds.branchId, branches.id))
+        .where(
+          and(
+            eq(refunds.organizationId, ctx.organizationId),
+            eq(refunds.status, "COMPLETED"),
+            authBranchFilter(refunds.branchId),
+            fromDate ? gte(refunds.createdAt, fromDate) : undefined,
+            toDate ? lte(refunds.createdAt, toDate) : undefined
+          )
+        )
+        .groupBy(refunds.branchId, branches.name);
+
+      const dueAggRows = await tx
+        .select({
+          branchId: memberships.branchId,
+          branchName: branches.name,
+          outstandingDuesPaise: sql<number>`COALESCE(SUM(GREATEST(0, ${memberships.netPayablePaise} - ${memberships.amountPaidPaise})), 0)::bigint`,
+        })
+        .from(memberships)
+        .innerJoin(students, eq(memberships.studentId, students.id))
+        .innerJoin(branches, eq(memberships.branchId, branches.id))
+        .where(
+          and(
+            eq(memberships.organizationId, ctx.organizationId),
+            isNull(students.deletedAt),
+            eq(students.status, "ACTIVE"),
+            authBranchFilter(memberships.branchId),
+            or(eq(memberships.status, "ACTIVE"), eq(memberships.status, "EXPIRED"), eq(memberships.status, "PENDING_PAYMENT"))
+          )
+        )
+        .groupBy(memberships.branchId, branches.name);
+
       let grossCollectionPaise = 0;
       let onlineCollectionPaise = 0;
       let cashCollectionPaise = 0;
@@ -213,38 +275,42 @@ export async function GET(req: NextRequest) {
         return bucket;
       };
 
-      for (const row of payRows) {
-        const p = row.payment;
-        const amt = Number(p.amountPaise);
-        const fee = Number(p.gatewayFeePaise ?? 0);
-        const gst = Number(p.gatewayGstPaise ?? 0);
-        const net = Number(p.netSettlementPaise ?? amt - fee - gst);
+      for (const agg of payAggRows) {
+        const gross = Number(agg.grossPaise);
+        const online = Number(agg.onlinePaise);
+        const cash = Number(agg.cashPaise);
+        const fee = Number(agg.feePaise);
+        const gst = Number(agg.gstPaise);
+        const net = Number(agg.netPaise);
 
-        grossCollectionPaise += amt;
+        grossCollectionPaise += gross;
+        onlineCollectionPaise += online;
+        cashCollectionPaise += cash;
         gatewayChargesPaise += fee;
         gatewayGstPaise += gst;
 
-        const isOnline =
-          p.paymentMethod === "RAZORPAY" ||
-          p.paymentMethod === "CASHFREE" ||
-          p.paymentMethod === "OTHER_GATEWAY";
-        if (isOnline) onlineCollectionPaise += amt;
-        else if (p.paymentMethod === "CASH") cashCollectionPaise += amt;
-
-        const b = getBranchBucket(p.branchId, row.branchName);
-        b.grossPaise += amt;
-        if (isOnline) b.onlinePaise += amt;
-        else if (p.paymentMethod === "CASH") b.cashPaise += amt;
+        const b = getBranchBucket(agg.branchId, agg.branchName);
+        b.grossPaise += gross;
+        b.onlinePaise += online;
+        b.cashPaise += cash;
         b.netSettlementPaise += net;
       }
 
-      for (const rf of refundRows) {
-        if (rf.refund.status === "COMPLETED") {
-          refundAmountPaise += Number(rf.refund.amountPaise);
-        }
+      for (const rfAgg of refundAggRows) {
+        const refAmt = Number(rfAgg.totalRefundPaise);
+        refundAmountPaise += refAmt;
+        const b = getBranchBucket(rfAgg.branchId, rfAgg.branchName);
+        b.netSettlementPaise -= refAmt;
       }
 
       let outstandingDuesPaise = 0;
+      for (const dAgg of dueAggRows) {
+        const dueAmt = Number(dAgg.outstandingDuesPaise);
+        outstandingDuesPaise += dueAmt;
+        const b = getBranchBucket(dAgg.branchId, dAgg.branchName);
+        b.outstandingDuesPaise += dueAmt;
+      }
+
       const monthlyDues: Array<{
         membershipId: string;
         studentId: string;
@@ -279,9 +345,6 @@ export async function GET(req: NextRequest) {
       for (const mRow of membershipRows) {
         const m = mRow.membership;
         const due = Math.max(0, Number(m.netPayablePaise) - Number(m.amountPaidPaise));
-        outstandingDuesPaise += due;
-        const bucket = getBranchBucket(m.branchId, mRow.branchName);
-        bucket.outstandingDuesPaise += due;
 
         if (due > 0 || m.paymentStatus !== "PAID") {
           monthlyDues.push({

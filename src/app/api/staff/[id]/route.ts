@@ -3,13 +3,22 @@ import { z } from "zod";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { getAdminDb, withTenant } from "@/db/client";
 import {
+  attendance,
   branches,
   cashCollections,
   cashPaymentRequests,
   cashReconciliations,
   dataPrivacyRequests,
+  enquiryFollowups,
+  libraryOffers,
+  memberships,
+  offerBroadcasts,
+  payments,
+  refunds,
   roles,
+  seatAssignments,
   sessions,
+  studentExtensionRequests,
   supportTickets,
   userBranchAccess,
   userRoles,
@@ -156,7 +165,9 @@ export async function DELETE(
       }
 
       // Revoke active sessions and remove role + branch assignments
-      await tx.delete(sessions).where(eq(sessions.userId, id));
+      await tx
+        .delete(sessions)
+        .where(and(eq(sessions.userId, id), eq(sessions.organizationId, ctx.organizationId)));
       await tx
         .delete(userRoles)
         .where(and(eq(userRoles.organizationId, ctx.organizationId), eq(userRoles.userId, id)));
@@ -164,37 +175,25 @@ export async function DELETE(
         .delete(userBranchAccess)
         .where(and(eq(userBranchAccess.organizationId, ctx.organizationId), eq(userBranchAccess.userId, id)));
 
-      // Check whether financial/audit/support rows reference this user; if so, archive cleanly while freeing mobile/email
-      const [refCashReq, refCashCol, refCashRec, refTickets, refPrivacy] = await Promise.all([
-        tx
-          .select({ id: cashPaymentRequests.id })
-          .from(cashPaymentRequests)
-          .where(or(eq(cashPaymentRequests.collectedBy, id), eq(cashPaymentRequests.verifiedBy, id)))
-          .limit(1),
-        tx
-          .select({ id: cashCollections.id })
-          .from(cashCollections)
-          .where(or(eq(cashCollections.collectedBy, id), eq(cashCollections.verifiedBy, id)))
-          .limit(1),
-        tx
-          .select({ id: cashReconciliations.id })
-          .from(cashReconciliations)
-          .where(or(eq(cashReconciliations.reconciledBy, id), eq(cashReconciliations.verifiedBy, id)))
-          .limit(1),
+      // Check all referencing operational/financial tables; if referenced, soft-archive cleanly while freeing mobile/email
+      const refs = await Promise.all([
+        tx.select({ id: cashPaymentRequests.id }).from(cashPaymentRequests).where(or(eq(cashPaymentRequests.collectedBy, id), eq(cashPaymentRequests.verifiedBy, id))).limit(1),
+        tx.select({ id: cashCollections.id }).from(cashCollections).where(or(eq(cashCollections.collectedBy, id), eq(cashCollections.verifiedBy, id))).limit(1),
+        tx.select({ id: cashReconciliations.id }).from(cashReconciliations).where(or(eq(cashReconciliations.reconciledBy, id), eq(cashReconciliations.verifiedBy, id))).limit(1),
         tx.select({ id: supportTickets.id }).from(supportTickets).where(eq(supportTickets.createdByUserId, id)).limit(1),
-        tx
-          .select({ id: dataPrivacyRequests.id })
-          .from(dataPrivacyRequests)
-          .where(or(eq(dataPrivacyRequests.requestedBy, id), eq(dataPrivacyRequests.resolvedBy, id)))
-          .limit(1),
+        tx.select({ id: dataPrivacyRequests.id }).from(dataPrivacyRequests).where(or(eq(dataPrivacyRequests.requestedBy, id), eq(dataPrivacyRequests.resolvedBy, id))).limit(1),
+        tx.select({ id: payments.id }).from(payments).where(eq(payments.recordedBy, id)).limit(1),
+        tx.select({ id: refunds.id }).from(refunds).where(eq(refunds.approvedBy, id)).limit(1),
+        tx.select({ id: memberships.id }).from(memberships).where(eq(memberships.createdBy, id)).limit(1),
+        tx.select({ id: seatAssignments.id }).from(seatAssignments).where(eq(seatAssignments.assignedBy, id)).limit(1),
+        tx.select({ id: attendance.id }).from(attendance).where(eq(attendance.recordedBy, id)).limit(1),
+        tx.select({ id: studentExtensionRequests.id }).from(studentExtensionRequests).where(eq(studentExtensionRequests.reviewedBy, id)).limit(1),
+        tx.select({ id: libraryOffers.id }).from(libraryOffers).where(eq(libraryOffers.createdBy, id)).limit(1),
+        tx.select({ id: offerBroadcasts.id }).from(offerBroadcasts).where(eq(offerBroadcasts.sentBy, id)).limit(1),
+        tx.select({ id: enquiryFollowups.id }).from(enquiryFollowups).where(eq(enquiryFollowups.createdBy, id)).limit(1),
       ]);
 
-      const hasLedgerRefs =
-        refCashReq.length > 0 ||
-        refCashCol.length > 0 ||
-        refCashRec.length > 0 ||
-        refTickets.length > 0 ||
-        refPrivacy.length > 0;
+      const hasLedgerRefs = refs.some((r) => r.length > 0);
 
       if (hasLedgerRefs) {
         const suffix = `.deleted.${Date.now()}`;

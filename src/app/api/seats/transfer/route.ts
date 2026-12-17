@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
@@ -21,9 +22,21 @@ export async function POST(req: NextRequest) {
     const ctx = await requireTenantContext({ permission: "seats:allocate", branchId: body.branchId });
 
     const assignment = await withTenant(ctx.organizationId, async (tx) => {
+      // Lock both seats in deterministic ID order to eliminate concurrent transfer deadlocks
+      await tx.execute(
+        sql`SELECT id FROM seats
+            WHERE organization_id = ${ctx.organizationId}
+              AND branch_id = ${body.branchId}
+              AND id IN (${body.fromSeatId}, ${body.toSeatId})
+            ORDER BY id ASC
+            FOR UPDATE`
+      );
+
       await releaseSeatTransactional(tx, {
         organizationId: ctx.organizationId,
+        branchId: body.branchId,
         seatId: body.fromSeatId,
+        studentId: body.studentId,
         assignmentStatus: "TRANSFERRED",
       });
 

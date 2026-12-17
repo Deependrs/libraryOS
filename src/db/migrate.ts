@@ -9,7 +9,8 @@ function stripRoleGrantsIfMissing(sqlText: string): string {
       /DO \$\$\s*BEGIN\s*IF NOT EXISTS\s*\(\s*SELECT FROM pg_catalog\.pg_roles WHERE rolname = 'libraryos_app'[\s\S]*?END\s*\$\$;/gi,
       ""
     )
-    .replace(/(?:GRANT|ALTER DEFAULT PRIVILEGES)[\s\S]*?\bTO\s+libraryos_app\s*;/gi, "");
+    .replace(/(?:GRANT|ALTER DEFAULT PRIVILEGES)[\s\S]*?\bTO\s+libraryos_app\s*;/gi, "")
+    .replace(/REVOKE[\s\S]*?\bFROM\s+libraryos_app\s*;/gi, "");
 }
 
 async function runMigrations() {
@@ -24,7 +25,7 @@ async function runMigrations() {
   }
 
   const isLocal = adminUrl.includes("localhost") || adminUrl.includes("127.0.0.1");
-  const sql = postgres(adminUrl, { max: 1, ssl: isLocal ? false : "prefer" });
+  const sql = postgres(adminUrl, { max: 1, ssl: isLocal ? false : "require" });
   try {
     await sql`
       CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -50,6 +51,14 @@ async function runMigrations() {
       SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = 'libraryos_app') AS exists
     `;
     const hasAppRole = Boolean(roleCheck[0]?.exists);
+    if (!hasAppRole) {
+      const msg =
+        "[migrate] SECURITY WARNING: Role 'libraryos_app' (NOBYPASSRLS) does not exist. Managed DB owner roles with BYPASSRLS override FORCE ROW LEVEL SECURITY.";
+      if (process.env.REQUIRE_STRICT_RLS === "true") {
+        throw new Error(msg);
+      }
+      console.warn(msg);
+    }
 
     const migrationsDir = path.resolve(process.cwd(), "src/db/migrations");
     const files = fs

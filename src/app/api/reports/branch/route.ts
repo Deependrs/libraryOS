@@ -160,11 +160,50 @@ export async function GET(req: NextRequest) {
         )
         .groupBy(payments.paymentMethod, payments.verificationSource);
 
+      const slotRows = await tx
+        .select({
+          shiftCode: sql<string>`UPPER(COALESCE(${memberships.selectedShift}, 'FULL_TIME'))`,
+          activeCount: sql<number>`count(DISTINCT ${memberships.studentId})::int`,
+        })
+        .from(memberships)
+        .innerJoin(
+          students,
+          and(
+            eq(memberships.studentId, students.id),
+            isNull(students.deletedAt),
+            eq(students.status, "ACTIVE")
+          )
+        )
+        .where(
+          and(
+            eq(memberships.organizationId, ctx.organizationId),
+            eq(memberships.branchId, branchId),
+            eq(memberships.status, "ACTIVE")
+          )
+        )
+        .groupBy(sql`UPPER(COALESCE(${memberships.selectedShift}, 'FULL_TIME'))`);
+
+      const slotCounts = {
+        morning: 0,
+        evening: 0,
+        night: 0,
+        fullTime: 0,
+        halfTime: 0,
+      };
+      for (const row of slotRows) {
+        if (row.shiftCode === "MORNING") slotCounts.morning = row.activeCount;
+        else if (row.shiftCode === "EVENING") slotCounts.evening = row.activeCount;
+        else if (row.shiftCode === "NIGHT") slotCounts.night = row.activeCount;
+        else if (row.shiftCode === "HALF_TIME") slotCounts.halfTime = row.activeCount;
+        else slotCounts.fullTime += row.activeCount;
+      }
+
       const totalSeats = seatStats[0]?.total ?? 0;
       const occupiedSeats = seatStats[0]?.occupied ?? 0;
 
       return {
         branchId,
+        slots: slotCounts,
         seats: {
           total: totalSeats,
           occupied: occupiedSeats,

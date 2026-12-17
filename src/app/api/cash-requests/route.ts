@@ -147,7 +147,11 @@ export async function GET(req: NextRequest) {
         .where(
           and(
             eq(cashReconciliations.organizationId, ctx.organizationId),
-            branchId && branchId !== "ALL" ? eq(cashReconciliations.branchId, branchId) : undefined
+            branchId && branchId !== "ALL"
+              ? eq(cashReconciliations.branchId, branchId)
+              : !ctx.isOrgOwner
+                ? inArray(cashReconciliations.branchId, ctx.allowedBranchIds)
+                : undefined
           )
         )
         .orderBy(desc(cashReconciliations.createdAt))

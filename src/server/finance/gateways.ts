@@ -34,6 +34,7 @@ export async function createRazorpayOrder(params: {
       Authorization: `Basic ${auth}`,
       "Content-Type": "application/json",
     },
+    signal: AbortSignal.timeout(10000),
     body: JSON.stringify({
       amount: params.amountPaise,
       currency: "INR",
@@ -53,6 +54,48 @@ export async function createRazorpayOrder(params: {
     keyId: env.RAZORPAY_KEY_ID,
     amount: json.amount,
     currency: json.currency || "INR",
+  };
+}
+
+export async function fetchRazorpayPayment(paymentId: string): Promise<{
+  id: string;
+  orderId: string | null;
+  amountPaise: number;
+  currency: string;
+  status: string;
+  notes: Record<string, string>;
+}> {
+  const env = getEnv();
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+    throw new AppError(
+      "GATEWAY_UNCONFIGURED",
+      "Razorpay credentials (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) are not configured on the server.",
+      503
+    );
+  }
+  const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+    headers: { Authorization: `Basic ${auth}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    throw new AppError("GATEWAY_ERROR", "Unable to verify payment with Razorpay API", 502);
+  }
+  const json = (await res.json()) as {
+    id: string;
+    order_id?: string | null;
+    amount: number;
+    currency: string;
+    status: string;
+    notes?: Record<string, string>;
+  };
+  return {
+    id: json.id,
+    orderId: json.order_id ?? null,
+    amountPaise: Number(json.amount ?? 0),
+    currency: json.currency || "INR",
+    status: json.status,
+    notes: json.notes ?? {},
   };
 }
 
@@ -135,6 +178,7 @@ export async function createCashfreeOrder(params: {
 
 export async function fetchCashfreeOrderStatus(orderId: string): Promise<{
   orderStatus: string;
+  orderAmountPaise: number;
   cfPaymentId?: string;
 }> {
   const env = getEnv();
@@ -152,12 +196,21 @@ export async function fetchCashfreeOrderStatus(orderId: string): Promise<{
       "x-client-secret": env.CASHFREE_SECRET_KEY,
       "x-api-version": "2023-08-01",
     },
+    signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) {
     throw new AppError("GATEWAY_ERROR", "Unable to verify order with Cashfree API", 502);
   }
-  const json = (await res.json()) as { order_status: string; cf_order_id?: string };
-  return { orderStatus: json.order_status, cfPaymentId: json.cf_order_id };
+  const json = (await res.json()) as {
+    order_status: string;
+    order_amount?: number;
+    cf_order_id?: string;
+  };
+  return {
+    orderStatus: json.order_status,
+    orderAmountPaise: Math.round(Number(json.order_amount ?? 0) * 100),
+    cfPaymentId: json.cf_order_id,
+  };
 }
 
 export function verifyCashfreeWebhookSignature(

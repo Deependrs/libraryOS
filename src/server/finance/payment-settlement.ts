@@ -3,6 +3,7 @@ import { type DbClient } from "@/db/client";
 import {
   branches,
   enquiries,
+  membershipPlans,
   memberships,
   organizations,
   paymentAllocations,
@@ -10,18 +11,14 @@ import {
   paymentTransactions,
   receipts,
   seatAssignments,
+  seatHolds,
   students,
 } from "@/db/schema";
 import { AppError } from "@/lib/api-response";
 import { allocateSeatTransactional } from "@/server/seats/service";
 import { resolveFeeBreakdownForPayment } from "@/server/finance/fee-calculator";
 import type { ReceiptSnapshot } from "@/server/finance/receipt-pdf";
-
-function addDaysISO(dateStr: string, days: number): string {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+import { addDaysISO, todayIST } from "@/lib/timing";
 
 export async function finalizeVerifiedPayment(
   tx: DbClient,
@@ -69,9 +66,15 @@ export async function finalizeVerifiedPayment(
   const [student] = await tx
     .select()
     .from(students)
-    .where(and(eq(students.id, params.studentId), eq(students.organizationId, params.organizationId)))
+    .where(
+      and(
+        eq(students.id, params.studentId),
+        eq(students.organizationId, params.organizationId),
+        eq(students.branchId, params.branchId)
+      )
+    )
     .limit(1);
-  if (!student) throw new AppError("NOT_FOUND", "Student not found", 404);
+  if (!student) throw new AppError("NOT_FOUND", "Student not found in this branch", 404);
 
   const [branch] = await tx
     .select()
@@ -100,28 +103,59 @@ export async function finalizeVerifiedPayment(
     amountPaise: params.amountPaise,
   });
 
-  const [payment] = await tx
-    .insert(payments)
-    .values({
-      organizationId: params.organizationId,
-      branchId: params.branchId,
-      studentId: params.studentId,
-      amountPaise: params.amountPaise,
-      paymentMethod: params.paymentMethod,
-      verificationSource: params.verificationSource,
-      status: "COMPLETED",
-      externalReference: params.externalReference ?? null,
-      idempotencyKey: params.idempotencyKey,
-      paymentOrderId: params.paymentOrderId ?? null,
-      cashPaymentRequestId: params.cashPaymentRequestId ?? null,
-      gatewayName: params.gatewayName ?? (feeProvider === "CASH" ? "CASH" : feeProvider),
-      gatewayFeePaise: feeBreakdown.gatewayFeePaise,
-      gatewayGstPaise: feeBreakdown.gatewayGstPaise,
-      netSettlementPaise: feeBreakdown.netSettlementPaise,
-      recordedBy: params.recordedBy ?? null,
-      notes: params.notes ?? null,
-    })
-    .returning();
+  let payment: typeof payments.$inferSelect;
+  try {
+    payment = await tx.transaction(async (sp) => {
+      const [inserted] = await sp
+        .insert(payments)
+        .values({
+          organizationId: params.organizationId,
+          branchId: params.branchId,
+          studentId: params.studentId,
+          amountPaise: params.amountPaise,
+          paymentMethod: params.paymentMethod,
+          verificationSource: params.verificationSource,
+          status: "COMPLETED",
+          externalReference: params.externalReference ?? null,
+          idempotencyKey: params.idempotencyKey,
+          paymentOrderId: params.paymentOrderId ?? null,
+          cashPaymentRequestId: params.cashPaymentRequestId ?? null,
+          gatewayName: params.gatewayName ?? (feeProvider === "CASH" ? "CASH" : feeProvider),
+          gatewayFeePaise: feeBreakdown.gatewayFeePaise,
+          gatewayGstPaise: feeBreakdown.gatewayGstPaise,
+          netSettlementPaise: feeBreakdown.netSettlementPaise,
+          recordedBy: params.recordedBy ?? null,
+          notes: params.notes ?? null,
+        })
+        .returning();
+      return inserted;
+    });
+  } catch (err) {
+    const pgCode =
+      (err as { code?: string; cause?: { code?: string } })?.code ||
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (pgCode === "23505") {
+      const [dupPay] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.organizationId, params.organizationId),
+            eq(payments.idempotencyKey, params.idempotencyKey)
+          )
+        )
+        .limit(1);
+      if (dupPay) {
+        const [rcpt] = await tx
+          .select()
+          .from(receipts)
+          .where(eq(receipts.paymentId, dupPay.id))
+          .limit(1);
+        return { payment: dupPay, receipt: rcpt ?? null, deduplicated: true };
+      }
+    }
+    throw err;
+  }
 
   await tx.insert(paymentTransactions).values({
     organizationId: params.organizationId,
@@ -157,7 +191,9 @@ export async function finalizeVerifiedPayment(
   }
 
   const snapshotAllocations: ReceiptSnapshot["allocations"] = [];
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayIST();
+  let confirmedStartDate: string | null = null;
+  let confirmedEndDate: string | null = null;
 
   for (const alloc of params.allocations ?? []) {
     const [mem] = await tx
@@ -166,11 +202,16 @@ export async function finalizeVerifiedPayment(
       .where(
         and(
           eq(memberships.id, alloc.membershipId),
-          eq(memberships.organizationId, params.organizationId)
+          eq(memberships.organizationId, params.organizationId),
+          eq(memberships.branchId, params.branchId),
+          eq(memberships.studentId, params.studentId)
         )
       )
+      .for("update")
       .limit(1);
-    if (!mem) throw new AppError("NOT_FOUND", `Membership ${alloc.membershipId} not found`, 404);
+    if (!mem) {
+      throw new AppError("NOT_FOUND", `Membership ${alloc.membershipId} not found for student/branch`, 404);
+    }
 
     await tx.insert(paymentAllocations).values({
       organizationId: params.organizationId,
@@ -183,17 +224,26 @@ export async function finalizeVerifiedPayment(
     let nextStart = mem.startDate;
     let nextEnd = mem.endDate;
     let nextPayable = mem.netPayablePaise;
-    let nextPaid = mem.amountPaidPaise + alloc.allocatedPaise;
+    const nextPaid = mem.amountPaidPaise + alloc.allocatedPaise;
     let nextGrace = mem.graceUntil;
 
     if (isAlreadyFullyPaidRenewal) {
-      // Extending/renewing an already paid membership for another 30-day cycle
+      let durationDays = 30;
+      if (mem.membershipPlanId) {
+        const [plan] = await tx
+          .select({ durationDays: membershipPlans.durationDays })
+          .from(membershipPlans)
+          .where(eq(membershipPlans.id, mem.membershipPlanId))
+          .limit(1);
+        if (plan?.durationDays && plan.durationDays > 0) {
+          durationDays = plan.durationDays;
+        }
+      }
       const anchor = mem.endDate >= todayStr ? addDaysISO(mem.endDate, 1) : todayStr;
       nextStart = mem.startDate;
-      nextEnd = addDaysISO(anchor, 29);
+      nextEnd = addDaysISO(anchor, Math.max(0, durationDays - 1));
       nextGrace = addDaysISO(nextEnd, 3);
       nextPayable = mem.netPayablePaise + alloc.allocatedPaise;
-      nextPaid = mem.amountPaidPaise + alloc.allocatedPaise;
     }
 
     const nextPaymentStatus = nextPaid >= nextPayable ? "PAID" : "PARTIAL";
@@ -212,6 +262,23 @@ export async function finalizeVerifiedPayment(
       })
       .where(eq(memberships.id, mem.id));
 
+    if (isAlreadyFullyPaidRenewal) {
+      await tx
+        .update(seatAssignments)
+        .set({ endsAt: new Date(`${nextEnd}T23:59:59+05:30`) })
+        .where(
+          and(
+            eq(seatAssignments.organizationId, params.organizationId),
+            eq(seatAssignments.studentId, params.studentId),
+            eq(seatAssignments.membershipId, mem.id),
+            eq(seatAssignments.status, "ACTIVE")
+          )
+        );
+    }
+
+    confirmedStartDate = nextStart;
+    confirmedEndDate = nextEnd;
+
     snapshotAllocations.push({
       planName: mem.planNameSnapshot,
       allocatedPaise: alloc.allocatedPaise,
@@ -221,6 +288,18 @@ export async function finalizeVerifiedPayment(
 
   // Confirm Reserved seat only upon verified payment or authorized cash confirmation
   if (params.seatIdToConfirm) {
+    await tx
+      .update(seatHolds)
+      .set({ status: "CONVERTED" })
+      .where(
+        and(
+          eq(seatHolds.organizationId, params.organizationId),
+          eq(seatHolds.studentId, params.studentId),
+          eq(seatHolds.seatId, params.seatIdToConfirm),
+          eq(seatHolds.status, "ACTIVE")
+        )
+      );
+
     const existingSeat = await tx
       .select({ id: seatAssignments.id })
       .from(seatAssignments)
@@ -241,6 +320,8 @@ export async function finalizeVerifiedPayment(
         seatId: params.seatIdToConfirm,
         studentId: params.studentId,
         membershipId: params.allocations?.[0]?.membershipId ?? null,
+        startsAt: confirmedStartDate ? new Date(`${confirmedStartDate}T00:00:00+05:30`) : undefined,
+        endsAt: confirmedEndDate ? new Date(`${confirmedEndDate}T23:59:59+05:30`) : undefined,
         assignedBy: params.recordedBy ?? null,
       });
     }

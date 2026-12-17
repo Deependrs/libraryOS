@@ -157,14 +157,25 @@ export class MetaCloudPlatformAdapter implements WhatsappProviderAdapter {
       };
     }
 
+    if (!/^[A-Za-z0-9_-]{3,64}$/.test(input.phoneNumberId)) {
+      return {
+        accepted: false,
+        configured: true,
+        providerMessageId: null,
+        errorCode: "INVALID_PHONE_NUMBER_ID",
+        errorMessage: "Invalid Meta phoneNumberId format.",
+      };
+    }
+
     const res = await fetchImpl(
-      `https://graph.facebook.com/${env.META_WA_API_VERSION}/${input.phoneNumberId}/messages`,
+      `https://graph.facebook.com/${env.META_WA_API_VERSION}/${encodeURIComponent(input.phoneNumberId)}/messages`,
       {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           messaging_product: "whatsapp",
           to: input.recipientE164.replace(/^\+/, ""),
@@ -315,6 +326,7 @@ export class ApprovedBspAdapter implements WhatsappProviderAdapter {
         "Idempotency-Key": input.idempotencyKey,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
         senderId: input.phoneNumberId,
         wabaId: input.wabaId ?? null,

@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { sql } from "drizzle-orm";
-import { getAdminDb, closeDbPools } from "@/db/client";
-import { backgroundJobs } from "@/db/schema";
+import { getAdminDb, closeDbPools, withTenant } from "@/db/client";
+import { backgroundJobs, whatsappMessages } from "@/db/schema";
 import { processExpiredTrials } from "@/server/subscriptions/service";
 import {
   dispatchQueuedWhatsappJob,
@@ -68,18 +68,41 @@ async function processNextJobBatch() {
                 run_after = NOW() + (${backoffSec} * INTERVAL '1 second')
             WHERE id = ${job.id}`
       );
+      if (isDead && job.queue_name === "whatsapp_send_dispatch") {
+        const msgId = String(job.payload?.whatsappMessageId || "");
+        if (msgId) {
+          const rows = await db
+            .select({ organizationId: whatsappMessages.organizationId })
+            .from(whatsappMessages)
+            .where(sql`id = ${msgId}`)
+            .limit(1);
+          if (rows[0]) {
+            await withTenant(rows[0].organizationId, (tx) =>
+              tx
+                .update(whatsappMessages)
+                .set({ deliveryStatus: "FAILED", errorMessage: msg })
+                .where(sql`id = ${msgId} AND delivery_status = 'QUEUED'`)
+            );
+          }
+        }
+      }
     }
   }
 }
 
-async function runScheduledSweeps() {
+export async function runScheduledSweeps() {
   const trials = await processExpiredTrials();
   const reminders = await scheduleMembershipRenewalReminders();
+  const db = getAdminDb();
+  await db.execute(
+    sql`UPDATE seat_holds SET status = 'EXPIRED' WHERE status = 'ACTIVE' AND expires_at <= NOW()`
+  );
   if (trials.transitionedCount > 0 || reminders.scheduled > 0) {
     console.log(
       `[worker] Sweep complete: expiredTrials=${trials.transitionedCount}, whatsappScheduled=${reminders.scheduled}`
     );
   }
+  return { expiredTrials: trials.transitionedCount, whatsappScheduled: reminders.scheduled };
 }
 
 async function main() {

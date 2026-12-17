@@ -42,7 +42,7 @@ const LABELS = {
     totalPaid: "Total Paid",
     manualNote: "Manually recorded by library staff",
     gatewayNote: "Verified via payment gateway",
-    footer: "Computer-generated receipt by LibraryOS India",
+    footer: "Computer-generated receipt by ChapterAtoZ Libraries (ChapterAtoZ)",
   },
   hi: {
     title: "शुल्क भुगतान रसीद",
@@ -61,7 +61,7 @@ const LABELS = {
     totalPaid: "कुल भुगतान",
     manualNote: "लाइब्रेरी स्टाफ द्वारा दर्ज",
     gatewayNote: "पेमेंट गेटवे द्वारा सत्यापित",
-    footer: "LibraryOS India द्वारा जनित रसीद",
+    footer: "ChapterAtoZ Libraries द्वारा जनित रसीद",
   },
 };
 

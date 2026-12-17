@@ -68,6 +68,13 @@ export async function POST(req: NextRequest) {
             409
           );
         }
+        if (cfStatus.orderAmountPaise > 0 && cfStatus.orderAmountPaise !== order.amountPaise) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            `Cashfree paid amount (${cfStatus.orderAmountPaise}) does not match order amount (${order.amountPaise})`,
+            400
+          );
+        }
       }
 
       const settled = await finalizeVerifiedPayment(tx, {

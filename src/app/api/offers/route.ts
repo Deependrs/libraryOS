@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { libraryOffers, offerBroadcasts } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
@@ -11,16 +11,27 @@ export async function GET() {
   try {
     const ctx = await requireTenantContext({ permission: "memberships:read" });
     const data = await withTenant(ctx.organizationId, async (tx) => {
+      if (!ctx.isOrgOwner && ctx.allowedBranchIds.length === 0) {
+        return { offers: [], broadcasts: [] };
+      }
+      const branchScope = !ctx.isOrgOwner
+        ? or(isNull(libraryOffers.branchId), inArray(libraryOffers.branchId, ctx.allowedBranchIds))
+        : undefined;
       const offers = await tx
         .select()
         .from(libraryOffers)
-        .where(eq(libraryOffers.organizationId, ctx.organizationId))
+        .where(and(eq(libraryOffers.organizationId, ctx.organizationId), branchScope))
         .orderBy(desc(libraryOffers.createdAt));
 
       const broadcasts = await tx
         .select()
         .from(offerBroadcasts)
-        .where(eq(offerBroadcasts.organizationId, ctx.organizationId))
+        .where(
+          and(
+            eq(offerBroadcasts.organizationId, ctx.organizationId),
+            !ctx.isOrgOwner ? inArray(offerBroadcasts.branchId, ctx.allowedBranchIds) : undefined
+          )
+        )
         .orderBy(desc(offerBroadcasts.createdAt))
         .limit(50);
 

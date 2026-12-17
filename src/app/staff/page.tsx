@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { EnquiriesPanel } from "@/components/admin/EnquiriesPanel";
 import { CashCollectionPanel } from "@/components/admin/CashCollectionPanel";
+import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
 
 type StaffTabId = "overview" | "students" | "enquiries" | "payments";
 
@@ -231,18 +232,25 @@ export default function StaffWorkbenchPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+    <div className="living-workspace min-h-dvh relative overflow-x-clip">
+      <LivingLibrary3DBackground />
+      <header className="relative z-10 border-b border-[#E5E5E2] bg-white/82 backdrop-blur-xl px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4 shadow-[0_8px_28px_-18px_rgba(23,26,35,0.08)]">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#142B49] to-[#16A6A1] text-white font-heading font-extrabold">
-            L
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand/chapteratoz/icon-only.svg"
+            alt="ChapterAtoZ logo"
+            width={36}
+            height={36}
+            className="h-9 w-9 shrink-0 rounded-xl bg-white/90 p-0.5 shadow-sm"
+          />
           <div>
-            <div className="text-base font-extrabold text-[#142B49]">
-              {orgName || "LibraryOS"} — Staff Workspace
+            <div className="text-base font-extrabold text-[#202B50]">
+              Chapter<span className="text-[#365CFF]">AtoZ</span> ·{" "}
+              {orgName || "Libraries"} — Staff Workspace
             </div>
-            <div className="text-xs text-slate-500 flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#16A6A1]" />
+            <div className="text-xs text-[#69778A] flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#315CDB]" />
               {user ? `${user.fullName} (${user.roleCodes.join(", ")})` : "Loading..."}
             </div>
           </div>
@@ -250,8 +258,8 @@ export default function StaffWorkbenchPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           {branches.length === 1 && activeBranch ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-3.5 py-1.5 text-xs font-bold text-[#142B49]">
-              <Building2 className="h-3.5 w-3.5 text-[#16A6A1]" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#78B7DE]/45 bg-[#E6EFF9] px-3.5 py-1.5 text-xs font-bold text-[#34445D]">
+              <Building2 className="h-3.5 w-3.5 text-[#315CDB]" />
               Assigned Library: {activeBranch.name} ({activeBranch.code})
             </span>
           ) : branches.length > 1 ? (
@@ -259,7 +267,7 @@ export default function StaffWorkbenchPage() {
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
               aria-label="Select assigned library"
-              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-[#142B49]"
+              className="rounded-xl border border-[#34445D]/15 bg-[#FFFEFA] px-3 py-1.5 text-sm font-semibold text-[#34445D]"
             >
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -275,14 +283,14 @@ export default function StaffWorkbenchPage() {
               await fetch("/api/auth/logout", { method: "POST" });
               router.push("/login");
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D75A68]/30 bg-[#D75A68]/10 px-3 py-1.5 text-xs font-bold text-[#D75A68] hover:bg-[#D75A68]/18 transition"
           >
             <LogOut className="h-3.5 w-3.5" /> Sign Out
           </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl p-6 space-y-6">
+      <main className="living-workspace-content relative z-10 mx-auto max-w-7xl p-4 sm:p-6 space-y-6">
         {notice && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between gap-2">
             <span>{notice}</span>

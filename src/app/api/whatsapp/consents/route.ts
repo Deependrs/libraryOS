@@ -25,11 +25,14 @@ export async function POST(req: NextRequest) {
 
     const updated = await withTenant(ctx.organizationId, async (tx) => {
       const [st] = await tx
-        .select({ id: students.id })
+        .select({ id: students.id, branchId: students.branchId })
         .from(students)
         .where(and(eq(students.id, body.studentId), eq(students.organizationId, ctx.organizationId)))
         .limit(1);
       if (!st) throw new AppError("NOT_FOUND", "Student not found", 404);
+      if (!ctx.isOrgOwner && !ctx.allowedBranchIds.includes(st.branchId)) {
+        throw new AppError("FORBIDDEN_BRANCH", "Unauthorized branch for this student", 403);
+      }
 
       const isOptOut = !body.utilityOptIn && !body.marketingOptIn;
       const now = new Date();
@@ -72,6 +75,7 @@ export async function POST(req: NextRequest) {
           target: [notificationPreferences.organizationId, notificationPreferences.studentId],
           set: {
             whatsappOptIn: body.utilityOptIn,
+            consentCapturedAt: body.utilityOptIn ? now : null,
             optedOutAt: isOptOut ? now : null,
             optOutReason: isOptOut ? body.optOutReason || "ADMIN_OPT_OUT" : null,
           },

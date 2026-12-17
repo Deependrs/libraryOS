@@ -11,6 +11,7 @@ import {
   trialHistory,
   billingWebhooks,
   usageCounters,
+  checkoutOrders,
 } from "@/db/schema";
 import { hmacSha256Hex, timingSafeEqualHex } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
@@ -190,8 +191,14 @@ export async function initiatePlanCheckout(params: {
 
   const env = getEnv();
   const razorpayConfigured = Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+  if (!razorpayConfigured && env.NODE_ENV === "production") {
+    throw new AppError(
+      "GATEWAY_UNCONFIGURED",
+      "Razorpay checkout credentials are required in production",
+      503
+    );
+  }
 
-  // Create draft invoice & pending order record; real Razorpay order created if credentials exist
   let razorpayOrderId: string | null = null;
   let checkoutToken: string | null = null;
   let checkoutProof: string | null = null;
@@ -204,6 +211,7 @@ export async function initiatePlanCheckout(params: {
         Authorization: `Basic ${auth}`,
         "Content-Type": "application/json",
       },
+      signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
         amount: totalPaise,
         currency: "INR",
@@ -213,6 +221,7 @@ export async function initiatePlanCheckout(params: {
           plan_code: params.planCode,
           plan_id: plan.id,
           billing_cycle: params.billingCycle,
+          purpose: "SUBSCRIPTION_UPGRADE",
         },
       }),
     });
@@ -229,6 +238,21 @@ export async function initiatePlanCheckout(params: {
     const sig = hmacSha256Hex(env.SESSION_SECRET, payload);
     checkoutProof = Buffer.from(`${payload}|${sig}`, "utf8").toString("base64url");
   }
+
+  await withTenant(params.organizationId, (tx) =>
+    tx.insert(checkoutOrders).values({
+      organizationId: params.organizationId,
+      purpose: "SUBSCRIPTION_UPGRADE",
+      planId: plan.id,
+      billingCycle: params.billingCycle,
+      provider: razorpayConfigured ? "RAZORPAY" : "DEV_CHECKOUT",
+      gatewayOrderId: razorpayOrderId ?? checkoutToken!,
+      amountPaise: totalPaise,
+      status: "CREATED",
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+      metadata: { planCode: plan.code },
+    })
+  );
 
   return {
     plan: {
@@ -260,7 +284,6 @@ export async function activatePaidSubscription(params: {
   subtotalPaise: number;
   gstPaise: number;
 }) {
-  const db = getAdminDb();
   const now = new Date();
   const periodEnd = new Date(now);
   if (params.billingCycle === "ANNUAL") {
@@ -269,7 +292,58 @@ export async function activatePaidSubscription(params: {
     periodEnd.setMonth(periodEnd.getMonth() + 1);
   }
 
-  return db.transaction(async (tx) => {
+  return withTenant(params.organizationId, async (tx) => {
+    const [existingPayment] = await tx
+      .select({ id: subscriptionPayments.id })
+      .from(subscriptionPayments)
+      .where(eq(subscriptionPayments.gatewayPaymentId, params.gatewayPaymentId))
+      .limit(1);
+
+    if (existingPayment) {
+      throw new AppError("DUPLICATE_RECORD", "This payment has already been applied", 409);
+    }
+
+    if (params.gatewayOrderId) {
+      const [chk] = await tx
+        .select()
+        .from(checkoutOrders)
+        .where(
+          and(
+            eq(checkoutOrders.organizationId, params.organizationId),
+            eq(checkoutOrders.gatewayOrderId, params.gatewayOrderId)
+          )
+        )
+        .for("update")
+        .limit(1);
+
+      if (chk) {
+        if (chk.purpose !== "SUBSCRIPTION_UPGRADE") {
+          throw new AppError("VALIDATION_ERROR", "Order purpose mismatch", 400);
+        }
+        if (chk.status !== "CREATED") {
+          throw new AppError("DUPLICATE_RECORD", "Checkout order has already been consumed", 409);
+        }
+        if (chk.expiresAt <= now) {
+          throw new AppError("PAYMENT_PENDING", "Checkout order has expired", 402);
+        }
+        if (
+          chk.planId !== params.planId ||
+          chk.billingCycle !== params.billingCycle ||
+          chk.amountPaise !== params.amountPaise
+        ) {
+          throw new AppError("VALIDATION_ERROR", "Order amount or plan mismatch", 402);
+        }
+        await tx
+          .update(checkoutOrders)
+          .set({
+            status: "CONSUMED",
+            gatewayPaymentId: params.gatewayPaymentId,
+            consumedAt: now,
+          })
+          .where(eq(checkoutOrders.id, chk.id));
+      }
+    }
+
     const [currentSub] = await tx
       .select()
       .from(organizationSubscriptions)
@@ -398,6 +472,11 @@ export async function processRazorpayWebhookIdempotent(params: {
   signatureValid: boolean;
   payload: Record<string, unknown>;
 }) {
+  // Never store deduplication event keys from unverified/forged webhook calls
+  if (!params.signatureValid) {
+    return { deduplicated: false, processed: false, reason: "Invalid webhook signature" };
+  }
+
   const db = getAdminDb();
 
   // Deduplicate via unique (provider, provider_event_id)
@@ -407,20 +486,16 @@ export async function processRazorpayWebhookIdempotent(params: {
       provider: "RAZORPAY",
       providerEventId: params.eventId,
       eventType: params.eventType,
-      signatureValid: params.signatureValid,
+      signatureValid: true,
       payload: params.payload,
-      status: params.signatureValid ? "RECEIVED" : "IGNORED",
-      errorMessage: params.signatureValid ? null : "Invalid signature",
+      status: "RECEIVED",
+      errorMessage: null,
     })
     .onConflictDoNothing()
     .returning();
 
   if (inserted.length === 0) {
     return { deduplicated: true, processed: false };
-  }
-
-  if (!params.signatureValid) {
-    return { deduplicated: false, processed: false, reason: "Invalid webhook signature" };
   }
 
   const webhookRow = inserted[0];
@@ -431,18 +506,61 @@ export async function processRazorpayWebhookIdempotent(params: {
       const notes = (entity?.notes ?? {}) as Record<string, string>;
       if (notes.organization_id && notes.plan_id && notes.billing_cycle) {
         const amountPaise = Number(entity?.amount ?? 0);
-        const subtotalPaise = Math.round(amountPaise / 1.18);
-        const gstPaise = amountPaise - subtotalPaise;
-        await activatePaidSubscription({
-          organizationId: notes.organization_id,
-          planId: notes.plan_id,
-          billingCycle: notes.billing_cycle === "ANNUAL" ? "ANNUAL" : "MONTHLY",
-          gatewayPaymentId: String(entity?.id ?? params.eventId),
-          gatewayOrderId: entity?.order_id ? String(entity.order_id) : null,
-          amountPaise,
-          subtotalPaise,
-          gstPaise,
-        });
+        const [plan] = await db
+          .select()
+          .from(subscriptionPlans)
+          .where(eq(subscriptionPlans.id, notes.plan_id))
+          .limit(1);
+        const gstRateBps = plan?.gstRateBps ?? 1800;
+        const cycle = notes.billing_cycle === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+        const expectedSubtotal = plan
+          ? cycle === "ANNUAL"
+            ? plan.annualPricePaise
+            : plan.monthlyPricePaise
+          : Math.round(amountPaise / (1 + gstRateBps / 10000));
+        const expectedGst = Math.round((expectedSubtotal * gstRateBps) / 10000);
+        const expectedTotal = expectedSubtotal + expectedGst;
+
+        if (plan && amountPaise !== expectedTotal) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            `Subscription webhook amount (${amountPaise}) does not match expected total (${expectedTotal})`,
+            400
+          );
+        }
+
+        const gatewayPaymentId = String(entity?.id ?? params.eventId);
+        const existingPay = await db
+          .select({ id: subscriptionPayments.id })
+          .from(subscriptionPayments)
+          .where(eq(subscriptionPayments.gatewayPaymentId, gatewayPaymentId))
+          .limit(1);
+
+        if (existingPay.length === 0) {
+          await activatePaidSubscription({
+            organizationId: notes.organization_id,
+            planId: notes.plan_id,
+            billingCycle: cycle,
+            gatewayPaymentId,
+            gatewayOrderId: entity?.order_id ? String(entity.order_id) : null,
+            amountPaise,
+            subtotalPaise: expectedSubtotal,
+            gstPaise: expectedGst,
+          });
+        }
+      }
+    } else if (params.eventType === "payment.failed") {
+      const entity = (params.payload as { payload?: { payment?: { entity?: Record<string, unknown> } } })
+        ?.payload?.payment?.entity;
+      const orderId = entity?.order_id ? String(entity.order_id) : null;
+      const notes = (entity?.notes ?? {}) as Record<string, string>;
+      if (orderId && notes.organization_id) {
+        await withTenant(notes.organization_id, (tx) =>
+          tx
+            .update(checkoutOrders)
+            .set({ status: "FAILED" })
+            .where(and(eq(checkoutOrders.gatewayOrderId, orderId), eq(checkoutOrders.status, "CREATED")))
+        );
       }
     }
 

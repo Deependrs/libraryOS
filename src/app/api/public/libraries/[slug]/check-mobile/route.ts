@@ -5,6 +5,7 @@ import { getAdminDb, withTenant } from "@/db/client";
 import { organizations, students } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { normalizePhoneE164 } from "@/lib/phone";
+import { enforceRateLimit, getClientIp } from "@/server/security/rate-limit";
 
 const schema = z.object({
   mobile: z.string().min(10),
@@ -16,6 +17,12 @@ export async function POST(
 ) {
   try {
     const { slug } = await context.params;
+    const clientIp = getClientIp(req);
+    await enforceRateLimit({
+      key: `check_mobile:${slug}:${clientIp}`,
+      maxHits: 20,
+      windowSeconds: 300,
+    });
     const body = schema.parse(await req.json());
     const mobileE164 = normalizePhoneE164(body.mobile);
     const db = getAdminDb();

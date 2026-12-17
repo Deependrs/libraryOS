@@ -3,7 +3,7 @@ import { auditLogs } from "@/db/schema";
 
 export async function recordAuditLog(params: {
   organizationId?: string | null;
-  actorType: "TENANT_USER" | "PLATFORM_ADMIN" | "SYSTEM_JOB" | "WEBHOOK";
+  actorType: "TENANT_USER" | "PLATFORM_ADMIN" | "SYSTEM_JOB" | "WEBHOOK" | "STUDENT";
   actorId?: string | null;
   action: string;
   entityType: string;

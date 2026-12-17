@@ -10,7 +10,7 @@ import { recordAuditLog } from "@/server/audit/logger";
 
 const createCashSchema = z.object({
   membershipId: z.string().uuid(),
-  collectionMethod: z.enum(["BRANCH_MANAGER", "DROP_BOX", "CASH_ACCEPTOR"]),
+  collectionMethod: z.enum(["BRANCH_MANAGER", "CASH_ACCEPTOR"]),
   seatId: z.string().uuid().optional().nullable(),
   envelopeNote: z.string().max(250).optional(),
 });
@@ -54,15 +54,12 @@ export async function POST(req: NextRequest) {
 
       const methods = settings?.cashCollectionMethods ?? {
         branchManager: true,
-        dropBox: true,
+        dropBox: false,
         cashAcceptor: false,
       };
 
       if (body.collectionMethod === "BRANCH_MANAGER" && !methods.branchManager) {
         throw new AppError("VALIDATION_ERROR", "Branch Manager cash collection is disabled for this branch", 400);
-      }
-      if (body.collectionMethod === "DROP_BOX" && !methods.dropBox) {
-        throw new AppError("VALIDATION_ERROR", "Cash Drop Box collection is disabled for this branch", 400);
       }
       if (body.collectionMethod === "CASH_ACCEPTOR" && !methods.cashAcceptor) {
         throw new AppError(

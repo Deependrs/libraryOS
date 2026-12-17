@@ -51,13 +51,41 @@ export async function GET() {
   }
 }
 
+function isSafePublicHttpsUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host === "::1" ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const upsertProviderSchema = z.object({
   providerType: z.enum(["META_CLOUD", "APPROVED_BSP"]),
   providerName: z.string().min(2).max(120),
   accountReference: z.string().max(120).optional(),
   businessManagerId: z.string().max(120).optional(),
   creditLineId: z.string().max(120).optional(),
-  apiBaseUrl: z.string().url().optional().or(z.literal("")),
+  apiBaseUrl: z
+    .string()
+    .url()
+    .refine((v) => isSafePublicHttpsUrl(v), "Provider API Base URL must be a public HTTPS URL")
+    .optional()
+    .or(z.literal("")),
   credentialsJson: z.string().min(6).optional(),
   webhookSecret: z.string().min(8).optional(),
   billingCurrency: z.string().min(3).max(5).default("INR"),

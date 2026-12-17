@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, CheckCircle2, Search, XCircle, ShieldAlert } from "lucide-react";
+import { Banknote, CheckCircle2, Search, XCircle } from "lucide-react";
 
 interface CashRequestRow {
   id: string;
@@ -73,8 +73,6 @@ export function CashCollectionPanel({
 
   // Branch Cash Collection Config
   const [mgrEnabled, setMgrEnabled] = useState(true);
-  const [dropBoxEnabled, setDropBoxEnabled] = useState(true);
-  const [dualVerifyEnabled, setDualVerifyEnabled] = useState(true);
 
   const loadCash = useCallback(async () => {
     const params = new URLSearchParams();
@@ -96,8 +94,6 @@ export function CashCollectionPanel({
       if (sJson.success && sJson.data.branchSettings) {
         const cm = sJson.data.branchSettings.cashCollectionMethods;
         setMgrEnabled(cm?.branchManager ?? true);
-        setDropBoxEnabled(cm?.dropBox ?? true);
-        setDualVerifyEnabled(sJson.data.branchSettings.dropBoxDualVerify ?? true);
       }
     }
   }, [branchFilter, q, selectedBranchId, statusFilter]);
@@ -160,10 +156,10 @@ export function CashCollectionPanel({
       body: JSON.stringify({
         cashCollectionMethods: {
           branchManager: mgrEnabled,
-          dropBox: dropBoxEnabled,
+          dropBox: false,
           cashAcceptor: false,
         },
-        dropBoxDualVerify: dualVerifyEnabled,
+        dropBoxDualVerify: false,
       }),
     });
     const j = await res.json();
@@ -301,7 +297,7 @@ export function CashCollectionPanel({
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
             placeholder="Reason (e.g., short cash count / fake note / wrong envelope)..."
-            className="flex-1 min-w-60 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs"
+            className="w-full sm:flex-1 sm:min-w-60 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs"
           />
           <button
             type="submit"
@@ -393,16 +389,6 @@ export function CashCollectionPanel({
                             className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
                           />
                           <div className="flex flex-wrap gap-1">
-                            {r.collectionMethod === "DROP_BOX" &&
-                              r.status !== "CASH_UNDER_VERIFICATION" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleAction(r, "START_VERIFICATION")}
-                                  className="rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white"
-                                >
-                                  Count &amp; Verify
-                                </button>
-                              )}
                             <button
                               type="button"
                               onClick={() => handleAction(r, "CONFIRM_CASH_RECEIVED")}
@@ -442,20 +428,8 @@ export function CashCollectionPanel({
           <div className="space-y-2 text-xs">
             <label className="flex items-center gap-2 font-semibold cursor-pointer">
               <input type="checkbox" checked={mgrEnabled} onChange={(e) => setMgrEnabled(e.target.checked)} />
-              A. Branch Manager Direct Cash Collection
+              Branch Manager Direct Cash Collection
             </label>
-            <label className="flex items-center gap-2 font-semibold cursor-pointer">
-              <input type="checkbox" checked={dropBoxEnabled} onChange={(e) => setDropBoxEnabled(e.target.checked)} />
-              B. Secure Cash Drop Box (Envelope with Payment ID)
-            </label>
-            <label className="flex items-center gap-2 font-semibold text-blue-900 cursor-pointer">
-              <input type="checkbox" checked={dualVerifyEnabled} onChange={(e) => setDualVerifyEnabled(e.target.checked)} />
-              Require Two-Person Verification for Drop Box
-            </label>
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600 flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-slate-400 shrink-0" />
-              C. Automatic Cash Acceptor Machine: Hardware driver slot ready (disabled until physical device configured).
-            </div>
           </div>
           <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white">
             Save Cash Settings

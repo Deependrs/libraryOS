@@ -8,11 +8,14 @@ import {
   memberships,
   payments,
   notificationPreferences,
+  seatHolds,
+  whatsappConsents,
 } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
 import { decrementQuota } from "@/server/entitlements/engine";
 import { recordAuditLog } from "@/server/audit/logger";
+import { deleteStorageObject } from "@/server/storage/blob-driver";
 
 export async function GET() {
   try {
@@ -89,9 +92,12 @@ export async function POST(req: NextRequest) {
           })
           .returning();
 
+        const { passwordHash: _pw, aadhaarDocKey: _doc, ...safeStudent } = student;
+        void _pw;
+        void _doc;
         return {
           request: reqRow,
-          exportData: { student, notificationPreferences: prefs ?? null, memberships: mems, payments: pays },
+          exportData: { student: safeStudent, notificationPreferences: prefs ?? null, memberships: mems, payments: pays },
         };
       }
 
@@ -104,19 +110,54 @@ export async function POST(req: NextRequest) {
             mobileE164: `+00${student.id.slice(0, 10)}`,
             whatsappE164: null,
             email: null,
+            passwordHash: null,
             photoObjectKey: null,
+            aadhaarLast4: null,
+            aadhaarDocKey: null,
             notes: null,
             status: "ARCHIVED",
             anonymizedAt: now,
             deletedAt: now,
             updatedAt: now,
           })
-          .where(eq(students.id, student.id));
+          .where(and(eq(students.id, student.id), eq(students.organizationId, ctx.organizationId)));
 
         await tx
           .update(notificationPreferences)
           .set({ whatsappOptIn: false, optedOutAt: now, optOutReason: "DPDP_DELETION" })
-          .where(eq(notificationPreferences.studentId, student.id));
+          .where(
+            and(
+              eq(notificationPreferences.studentId, student.id),
+              eq(notificationPreferences.organizationId, ctx.organizationId)
+            )
+          );
+
+        await tx
+          .update(whatsappConsents)
+          .set({
+            utilityOptIn: false,
+            marketingOptIn: false,
+            optedOutAt: now,
+            optOutReason: "DPDP_DELETION",
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(whatsappConsents.studentId, student.id),
+              eq(whatsappConsents.organizationId, ctx.organizationId)
+            )
+          );
+
+        await tx
+          .update(seatHolds)
+          .set({ status: "RELEASED" })
+          .where(
+            and(
+              eq(seatHolds.studentId, student.id),
+              eq(seatHolds.organizationId, ctx.organizationId),
+              eq(seatHolds.status, "ACTIVE")
+            )
+          );
 
         if (student.status === "ACTIVE") {
           await decrementQuota(tx, ctx.organizationId, "active_students", 1);
@@ -136,7 +177,11 @@ export async function POST(req: NextRequest) {
           })
           .returning();
 
-        return { request: reqRow, anonymized: true };
+        return {
+          request: reqRow,
+          anonymized: true,
+          keysToDelete: [student.photoObjectKey, student.aadhaarDocKey].filter(Boolean) as string[],
+        };
       }
 
       const [reqRow] = await tx
@@ -154,6 +199,12 @@ export async function POST(req: NextRequest) {
       return { request: reqRow };
     });
 
+    if ("keysToDelete" in result && Array.isArray(result.keysToDelete)) {
+      await Promise.all(
+        result.keysToDelete.map((k) => deleteStorageObject(k).catch(() => undefined))
+      );
+    }
+
     await recordAuditLog({
       organizationId: ctx.organizationId,
       actorType: "TENANT_USER",
@@ -163,7 +214,11 @@ export async function POST(req: NextRequest) {
       entityId: body.studentId,
     });
 
-    return ok(result, undefined, 201);
+    const { keysToDelete: _ignored, ...safeResult } = result as typeof result & {
+      keysToDelete?: string[];
+    };
+    void _ignored;
+    return ok(safeResult, undefined, 201);
   } catch (error) {
     return fail(error);
   }

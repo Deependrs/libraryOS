@@ -262,7 +262,7 @@ export function TenantWhatsappBillingPanel({ branches, onNotice, onError }: Prop
           )}
           <div>
             <div className="font-bold text-[#142B49]">
-              Platform-Funded WhatsApp Model (LibraryOS Pays Meta/BSP • Subscription Credits Tracked)
+              Platform-Funded WhatsApp Model (ChapterAtoZ Pays Meta/BSP • Subscription Credits Tracked)
             </div>
             <div className="text-slate-600 mt-0.5">
               {data.providerEnvStatus.metaCloudConfigured || data.providerEnvStatus.bspConfigured
@@ -459,7 +459,7 @@ export function TenantWhatsappBillingPanel({ branches, onNotice, onError }: Prop
                 Connect Tenant WhatsApp Business Account (Isolated Per Library)
               </h3>
               <p className="text-xs text-slate-500">
-                LibraryOS never shares one sender number across unrelated libraries. Connect your own
+                ChapterAtoZ Libraries never shares one sender number across unrelated libraries. Connect your own
                 WABA &amp; business phone number via Meta Embedded Signup or Approved BSP.
               </p>
             </div>

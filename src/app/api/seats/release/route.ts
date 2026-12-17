@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
     const result = await withTenant(ctx.organizationId, (tx) =>
       releaseSeatTransactional(tx, {
         organizationId: ctx.organizationId,
+        branchId: body.branchId,
         seatId: body.seatId,
       })
     );

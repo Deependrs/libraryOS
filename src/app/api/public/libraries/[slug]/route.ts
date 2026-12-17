@@ -10,8 +10,11 @@ import {
   branchPhotos,
   libraryOffers,
   cashPaymentRequests,
+  seatHolds,
 } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
+import { todayIST } from "@/lib/timing";
+import { extractBranchFacilities } from "@/lib/facilities";
 
 export async function GET(
   _req: NextRequest,
@@ -64,6 +67,7 @@ export async function GET(
 
     const branchIds = branchRows.map((b) => b.id);
 
+    const now = new Date();
     const pendingHeldRows =
       branchIds.length > 0
         ? await db
@@ -74,11 +78,26 @@ export async function GET(
                 inArray(cashPaymentRequests.branchId, branchIds),
                 inArray(cashPaymentRequests.status, ["CASH_PENDING", "CASH_UNDER_VERIFICATION"]),
                 isNotNull(cashPaymentRequests.seatId),
-                gt(cashPaymentRequests.expiresAt, new Date())
+                gt(cashPaymentRequests.expiresAt, now)
               )
             )
         : [];
-    const heldSeatIds = new Set(pendingHeldRows.map((r) => r.seatId).filter(Boolean));
+    const activeHoldRows =
+      branchIds.length > 0
+        ? await db
+            .select({ seatId: seatHolds.seatId })
+            .from(seatHolds)
+            .where(
+              and(
+                inArray(seatHolds.branchId, branchIds),
+                eq(seatHolds.status, "ACTIVE"),
+                gt(seatHolds.expiresAt, now)
+              )
+            )
+        : [];
+    const heldSeatIds = new Set(
+      [...pendingHeldRows.map((r) => r.seatId), ...activeHoldRows.map((r) => r.seatId)].filter(Boolean)
+    );
 
     const categories =
       branchIds.length > 0
@@ -175,6 +194,7 @@ export async function GET(
       const { walkthroughVideoKey, ...safeBranch } = b;
       return {
         ...safeBranch,
+        facilities: extractBranchFacilities(b.openingHours),
         walkthroughVideoUrl: walkthroughVideoKey ? `/api/public/libraries/video/${b.id}` : null,
         demoFeePaise: Number(b.demoFeePaise ?? 0),
         totalSeats: bSeats.length,
@@ -187,7 +207,7 @@ export async function GET(
       };
     });
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = todayIST();
     const activeOffers = await db
       .select({
         id: libraryOffers.id,

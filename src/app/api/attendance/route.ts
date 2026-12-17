@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { attendance, students, seats } from "@/db/schema";
+import { attendance, seatAssignments, students, seats } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
 import { assertFeatureEnabled } from "@/server/entitlements/engine";
@@ -51,17 +51,48 @@ export async function POST(req: NextRequest) {
   try {
     const body = checkinSchema.parse(await req.json());
     const ctx = await requireTenantContext({ permission: "attendance:write", branchId: body.branchId });
-    await assertFeatureEnabled(ctx.organizationId, "attendance_management");
 
     const record = await withTenant(ctx.organizationId, async (tx) => {
+      await assertFeatureEnabled(ctx.organizationId, "attendance_management", tx);
+
+      const [studentRow] = await tx
+        .select({ id: students.id })
+        .from(students)
+        .where(
+          and(
+            eq(students.id, body.studentId),
+            eq(students.organizationId, ctx.organizationId),
+            eq(students.branchId, body.branchId)
+          )
+        )
+        .limit(1);
+      if (!studentRow) {
+        throw new AppError("NOT_FOUND", "Student not found in selected branch", 404);
+      }
+
       if (body.seatId) {
-        await allocateSeatTransactional(tx, {
-          organizationId: ctx.organizationId,
-          branchId: body.branchId,
-          seatId: body.seatId,
-          studentId: body.studentId,
-          assignedBy: ctx.userId,
-        });
+        const [activeExisting] = await tx
+          .select({ id: seatAssignments.id })
+          .from(seatAssignments)
+          .where(
+            and(
+              eq(seatAssignments.organizationId, ctx.organizationId),
+              eq(seatAssignments.seatId, body.seatId),
+              eq(seatAssignments.studentId, body.studentId),
+              eq(seatAssignments.status, "ACTIVE")
+            )
+          )
+          .limit(1);
+
+        if (!activeExisting) {
+          await allocateSeatTransactional(tx, {
+            organizationId: ctx.organizationId,
+            branchId: body.branchId,
+            seatId: body.seatId,
+            studentId: body.studentId,
+            assignedBy: ctx.userId,
+          });
+        }
       }
 
       const [ins] = await tx
@@ -88,7 +119,7 @@ export async function POST(req: NextRequest) {
 const checkoutSchema = z.object({
   branchId: z.string().uuid(),
   attendanceId: z.string().uuid(),
-  releaseSeat: z.boolean().default(true),
+  releaseSeat: z.boolean().default(false),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -104,6 +135,7 @@ export async function PATCH(req: NextRequest) {
           and(
             eq(attendance.id, body.attendanceId),
             eq(attendance.organizationId, ctx.organizationId),
+            eq(attendance.branchId, body.branchId),
             isNull(attendance.checkOutAt)
           )
         )
@@ -112,10 +144,27 @@ export async function PATCH(req: NextRequest) {
       if (!row) throw new AppError("NOT_FOUND", "Open attendance record not found", 404);
 
       if (body.releaseSeat && row.seatId) {
-        await releaseSeatTransactional(tx, {
-          organizationId: ctx.organizationId,
-          seatId: row.seatId,
-        });
+        const [nonReservedAssign] = await tx
+          .select({ id: seatAssignments.id })
+          .from(seatAssignments)
+          .where(
+            and(
+              eq(seatAssignments.organizationId, ctx.organizationId),
+              eq(seatAssignments.seatId, row.seatId),
+              eq(seatAssignments.studentId, row.studentId),
+              eq(seatAssignments.assignmentType, "NON_RESERVED"),
+              eq(seatAssignments.status, "ACTIVE")
+            )
+          )
+          .limit(1);
+        if (nonReservedAssign) {
+          await releaseSeatTransactional(tx, {
+            organizationId: ctx.organizationId,
+            branchId: body.branchId,
+            seatId: row.seatId,
+            studentId: row.studentId,
+          });
+        }
       }
       return row;
     });

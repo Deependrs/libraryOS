@@ -2,6 +2,7 @@ export interface DayOpeningHours {
   open: string;
   close: string;
   is24x7?: boolean;
+  facilities?: string[];
 }
 
 export type OpeningHoursMap = Record<string, DayOpeningHours>;
@@ -28,4 +29,24 @@ export function formatOpeningHoursLabel(openingHours?: OpeningHoursMap | null): 
   if (!slot) return "6:00 AM – 11:00 PM";
   if (slot.is24x7) return "Open 24/7";
   return `${formatTime12h(slot.open)} – ${formatTime12h(slot.close)}`;
+}
+
+/** Returns YYYY-MM-DD in Asia/Kolkata (IST) regardless of host UTC timezone. */
+export function todayIST(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+export function addDaysISO(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }

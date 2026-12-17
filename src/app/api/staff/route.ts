@@ -12,7 +12,10 @@ import { recordAuditLog } from "@/server/audit/logger";
 
 export async function GET() {
   try {
-    const ctx = await requireTenantContext();
+    const ctx = await requireTenantContext({ permission: "staff:manage" });
+    if (!ctx.isOrgOwner) {
+      throw new AppError("FORBIDDEN_ROLE", "Only the library owner can view staff accounts", 403);
+    }
     const rows = await withTenant(ctx.organizationId, async (tx) => {
       const staffUsers = await tx
         .select({

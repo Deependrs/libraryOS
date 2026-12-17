@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
-    title: "LibraryOS India REST API",
+    title: "ChapterAtoZ Libraries REST API",
     version: "1.0.0",
     description:
       "Multi-tenant SaaS API for Indian private libraries, reading rooms, study halls, and coaching libraries.",

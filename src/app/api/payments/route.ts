@@ -108,16 +108,16 @@ export async function POST(req: NextRequest) {
     const body = createPaymentSchema.parse(await req.json());
     const ctx = await requireTenantContext({ permission: "payments:write", branchId: body.branchId });
     const idempotencyKey =
-      req.headers.get("idempotency-key") || `pay_${ctx.userId}_${Date.now()}_${Math.random()}`;
+      req.headers.get("idempotency-key")?.trim() || `pay_${ctx.userId}_${crypto.randomUUID()}`;
 
     const isGateway =
       body.paymentMethod === "RAZORPAY" ||
       body.paymentMethod === "CASHFREE" ||
       body.paymentMethod === "OTHER_GATEWAY";
-    if (isGateway && !body.externalReference) {
+    if (isGateway) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Gateway-verified payments require a verified externalReference",
+        "Online gateway payments cannot be manually recorded as verified by staff; use student gateway checkout or webhook settlement.",
         400
       );
     }
@@ -134,15 +134,10 @@ export async function POST(req: NextRequest) {
         studentId: body.studentId,
         amountPaise: body.amountPaise,
         paymentMethod: body.paymentMethod,
-        verificationSource: isGateway ? "GATEWAY_VERIFIED" : "MANUAL_STAFF",
+        verificationSource: "MANUAL_STAFF",
         idempotencyKey,
         externalReference: body.externalReference ?? null,
-        gatewayName:
-          body.paymentMethod === "RAZORPAY"
-            ? "RAZORPAY"
-            : body.paymentMethod === "CASHFREE"
-              ? "CASHFREE"
-              : "CASH",
+        gatewayName: "CASH",
         recordedBy: ctx.userId,
         notes: body.notes ?? null,
         language: body.language,

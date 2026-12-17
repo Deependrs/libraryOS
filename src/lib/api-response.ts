@@ -8,6 +8,7 @@ export type ErrorCode =
   | "ORG_SUSPENDED"
   | "QUOTA_EXCEEDED"
   | "FEATURE_NOT_IN_PLAN"
+  | "FEATURE_NOT_ENABLED"
   | "SEAT_CONFLICT"
   | "DUPLICATE_RECORD"
   | "VALIDATION_ERROR"
@@ -81,6 +82,7 @@ export function fail(error: unknown) {
   }
 
   console.error("[API Error]", error);
+  const isProd = process.env.NODE_ENV === "production";
   return NextResponse.json(
     {
       success: false,
@@ -88,7 +90,11 @@ export function fail(error: unknown) {
       meta: null,
       error: {
         code: "INTERNAL_ERROR",
-        message: error instanceof Error ? error.message : "Unexpected server error",
+        message: isProd
+          ? "An unexpected internal error occurred"
+          : error instanceof Error
+            ? error.message
+            : "Unexpected server error",
         details: null,
       },
     },

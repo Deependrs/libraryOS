@@ -6,6 +6,7 @@ import {
   cashCollections,
   cashPaymentRequests,
   librarySettings,
+  seatHolds,
 } from "@/db/schema";
 import { AppError, fail, ok } from "@/lib/api-response";
 import { requireTenantContext } from "@/server/auth/session";
@@ -39,6 +40,7 @@ export async function PATCH(
             eq(cashPaymentRequests.organizationId, ctx.organizationId)
           )
         )
+        .for("update")
         .limit(1);
 
       if (!reqRow) throw new AppError("NOT_FOUND", "Cash payment request not found", 404);
@@ -58,6 +60,28 @@ export async function PATCH(
         );
       }
 
+      const now = new Date();
+      if (reqRow.expiresAt <= now) {
+        await tx
+          .update(cashPaymentRequests)
+          .set({ status: "CASH_EXPIRED", updatedAt: now })
+          .where(eq(cashPaymentRequests.id, reqRow.id));
+        if (reqRow.seatId) {
+          await tx
+            .update(seatHolds)
+            .set({ status: "EXPIRED" })
+            .where(
+              and(
+                eq(seatHolds.organizationId, ctx.organizationId),
+                eq(seatHolds.studentId, reqRow.studentId),
+                eq(seatHolds.seatId, reqRow.seatId),
+                eq(seatHolds.status, "ACTIVE")
+              )
+            );
+        }
+        throw new AppError("PAYMENT_PENDING", "Cash payment request has expired", 409);
+      }
+
       const [settings] = await tx
         .select()
         .from(librarySettings)
@@ -68,8 +92,6 @@ export async function PATCH(
           )
         )
         .limit(1);
-
-      const now = new Date();
 
       if (body.action === "START_VERIFICATION") {
         const counted = body.countedAmountPaise ?? Number(reqRow.amountPaise);
@@ -104,6 +126,19 @@ export async function PATCH(
           })
           .where(eq(cashPaymentRequests.id, reqRow.id))
           .returning();
+        if (reqRow.seatId) {
+          await tx
+            .update(seatHolds)
+            .set({ status: "RELEASED" })
+            .where(
+              and(
+                eq(seatHolds.organizationId, ctx.organizationId),
+                eq(seatHolds.studentId, reqRow.studentId),
+                eq(seatHolds.seatId, reqRow.seatId),
+                eq(seatHolds.status, "ACTIVE")
+              )
+            );
+        }
         return {
           cashRequest: { ...updated, amountPaise: Number(updated.amountPaise) },
         };
@@ -112,17 +147,21 @@ export async function PATCH(
       // CONFIRM_CASH_RECEIVED
       const requireDualVerify =
         reqRow.collectionMethod === "DROP_BOX" && (settings?.dropBoxDualVerify ?? true);
-      if (
-        requireDualVerify &&
-        reqRow.status === "CASH_UNDER_VERIFICATION" &&
-        reqRow.collectedBy &&
-        reqRow.collectedBy === ctx.userId
-      ) {
-        throw new AppError(
-          "DUAL_VERIFICATION_REQUIRED",
-          "Drop Box dual verification is enabled: a second authorized user must confirm this cash receipt.",
-          403
-        );
+      if (requireDualVerify) {
+        if (reqRow.status !== "CASH_UNDER_VERIFICATION") {
+          throw new AppError(
+            "DUAL_VERIFICATION_REQUIRED",
+            "Drop Box dual verification requires START_VERIFICATION before a second staff member can confirm receipt.",
+            403
+          );
+        }
+        if (!reqRow.collectedBy || reqRow.collectedBy === ctx.userId) {
+          throw new AppError(
+            "DUAL_VERIFICATION_REQUIRED",
+            "Drop Box dual verification is enabled: a second authorized user must confirm this cash receipt.",
+            403
+          );
+        }
       }
 
       const actualAmountPaise =
