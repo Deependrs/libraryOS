@@ -10,6 +10,7 @@ import {
 } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
+import { CapacitorNativeBridge } from "@/components/mobile/CapacitorNativeBridge";
 import "./globals.css";
 
 const youngSerif = Young_Serif({
@@ -120,6 +121,7 @@ export default async function RootLayout({
     >
       <body className="min-h-dvh overflow-x-clip antialiased bg-[#F8FAFC] text-[#0F172A] selection:bg-[#2563EB]/15 selection:text-[#1E3A8A]">
         <NextIntlClientProvider locale={locale} messages={messages}>
+          <CapacitorNativeBridge />
           {children}
         </NextIntlClientProvider>
       </body>

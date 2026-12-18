@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ChapterAtoZ</string>
+    <string name="title_activity_main">ChapterAtoZ</string>
+    <string name="package_name">in.chapteratoz.app</string>
+    <string name="custom_url_scheme">in.chapteratoz.app</string>
+</resources>
