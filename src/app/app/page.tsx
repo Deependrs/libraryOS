@@ -59,6 +59,7 @@ import { VerifiedReviewCard } from "@/components/reviews/VerifiedReviewCard";
 import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
 import { SculpturalMini3DWidget } from "@/components/sculptural/SculpturalMini3DWidget";
 import { useIsNativeApp } from "@/lib/mobile-app-mode";
+import { AppToast, DashboardSkeleton } from "@/components/ui/DesignSystem";
 import Link from "next/link";
 
 type TabId =
@@ -2273,42 +2274,12 @@ export default function LibraryOwnerDashboardPage() {
             )}
           </header>
 
-          {errorMsg && (
-            <div className="mt-4 rounded-xl border border-[#D75A68]/35 bg-[#D75A68]/12 px-4 py-3 text-sm text-[#D75A68] flex items-center justify-between gap-3 backdrop-blur-md">
-              <span className="font-medium">{errorMsg}</span>
-              <button
-                type="button"
-                onClick={() => setErrorMsg(null)}
-                aria-label="Dismiss error"
-                className="text-[#D75A68] hover:opacity-75"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-          {notice && (
-            <div className="mt-4 rounded-xl border border-[#258B69]/30 bg-[#258B69]/12 px-4 py-3 text-sm text-[#258B69] flex items-center justify-between gap-3 backdrop-blur-md">
-              <span className="font-medium">{notice}</span>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                aria-label="Dismiss notice"
-                className="text-[#258B69] hover:opacity-75"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+          <AppToast message={errorMsg} tone="error" onDismiss={() => setErrorMsg(null)} />
+          <AppToast message={notice} tone="success" onDismiss={() => setNotice(null)} />
 
           {!orgCtx && (
-            <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 animate-pulse">
-              {[0, 1, 2, 3].map((sk) => (
-                <div key={sk} className="lw-glass-panel p-5 space-y-3">
-                  <div className="h-3 w-1/2 rounded bg-[#34445D]/10" />
-                  <div className="h-8 w-2/3 rounded bg-[#34445D]/15" />
-                  <div className="h-2.5 w-full rounded bg-[#34445D]/10" />
-                </div>
-              ))}
+            <div className="mt-4">
+              <DashboardSkeleton />
             </div>
           )}
 

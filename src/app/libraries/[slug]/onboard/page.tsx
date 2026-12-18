@@ -13,6 +13,7 @@ import {
   Sparkles,
   Tag,
   Armchair,
+  ArrowLeft,
 } from "lucide-react";
 import { formatOpeningHoursLabel, type OpeningHoursMap } from "@/lib/timing";
 import {
@@ -22,6 +23,8 @@ import {
 } from "@/lib/shifts";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { AppToast } from "@/components/ui/DesignSystem";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface OnboardBranch {
   id: string;
@@ -54,6 +57,7 @@ interface ActiveOffer {
 export default function VisitorOnboardingPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
 
   const [libraryName, setLibraryName] = useState("");
   const [branches, setBranches] = useState<OnboardBranch[]>([]);
@@ -211,25 +215,42 @@ export default function VisitorOnboardingPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23]">
-      <SculpturalWhiteBackdrop mode="subtle" />
+    <div
+      className={`relative min-h-screen overflow-x-clip pb-[max(2rem,env(safe-area-inset-bottom))] ${
+        isNativeApp ? "bg-[#F7F8FA] text-[#111827]" : "bg-[#F7F7F5] text-[#171A23]"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="subtle" />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <SculpturalHeader
-          backHref={`/libraries/${params.slug}`}
-          backLabel={`Back to ${libraryName || "Library"}`}
-          rightSecondaryHref="/student/login"
-          rightSecondaryLabel="Existing Student Login"
-          rightPrimaryHref=""
-          rightPrimaryLabel=""
-        />
+        {isNativeApp ? (
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#E6E9F0] bg-white/95 backdrop-blur-xl px-4 pb-3 pt-[max(10px,env(safe-area-inset-top))]">
+            <Link
+              href={`/libraries/${params.slug}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E6E9F0] bg-[#F7F8FA] px-3 text-xs font-bold text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back
+            </Link>
+            <span className="truncate text-sm font-extrabold text-[#111827]">
+              Enquire · {libraryName || "Library"}
+            </span>
+            <Link href="/student/login" className="shrink-0 text-xs font-bold text-[#365CFF]">
+              Login
+            </Link>
+          </header>
+        ) : (
+          <SculpturalHeader
+            backHref={`/libraries/${params.slug}`}
+            backLabel={`Back to ${libraryName || "Library"}`}
+            rightSecondaryHref="/student/login"
+            rightSecondaryLabel="Existing Student Login"
+            rightPrimaryHref=""
+            rightPrimaryLabel=""
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-6">
-          {error && (
-            <div className="rounded-2xl border border-[#F18B82] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#171A23] shadow-xs">
-              {error}
-            </div>
-          )}
+        <main className={`mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 lg:px-8 ${isNativeApp ? "py-4 space-y-5" : "py-8 sm:py-10 space-y-6"}`}>
+          <AppToast message={error} tone="error" onDismiss={() => setError(null)} />
 
           {step === "VISITOR_FORM" && (
             <form

@@ -16,6 +16,7 @@ import {
   Sparkles,
   RotateCcw,
   AlertCircle,
+  Heart,
 } from "lucide-react";
 import { formatOpeningHoursLabel, isBranch24x7, type OpeningHoursMap } from "@/lib/timing";
 import { FacilityBadges } from "@/components/facilities/FacilityUI";
@@ -23,6 +24,7 @@ import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhite
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
 import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
 import { useIsNativeApp } from "@/lib/mobile-app-mode";
+import { useSavedAndRecentLibraries } from "@/lib/student-preferences";
 
 interface PublicLibraryCard {
   orgId: string;
@@ -69,6 +71,7 @@ const FALLBACK_GALLERY = [
 
 export default function DiscoverLibrariesPage() {
   const isNativeApp = useIsNativeApp();
+  const { isSaved, toggleSaved } = useSavedAndRecentLibraries();
   const [libraries, setLibraries] = useState<PublicLibraryCard[]>([]);
   const [q, setQ] = useState("");
   const [pinCode, setPinCode] = useState("");
@@ -589,35 +592,66 @@ export default function DiscoverLibrariesPage() {
                   >
                     <div>
                       {/* Cover Photo Frame */}
-                      <Link
-                        href={`/libraries/${lib.slug}?branchId=${lib.branchId}`}
-                        className="relative block h-56 w-full overflow-hidden bg-[#F0F0EE]"
-                      >
-                        {lib.coverPhotoUrl ? (
-                          <Image
-                            src={lib.coverPhotoUrl}
-                            alt={lib.coverCaption || lib.name}
-                            fill
-                            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                            className="object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                        ) : (
-                          <>
+                      <div className="relative h-56 w-full overflow-hidden bg-[#F0F0EE]">
+                        <Link
+                          href={`/libraries/${lib.slug}?branchId=${lib.branchId}`}
+                          className="relative block h-full w-full"
+                        >
+                          {lib.coverPhotoUrl ? (
                             <Image
-                              src={fallbackImg}
-                              alt={`${lib.name} reading hall preview`}
+                              src={lib.coverPhotoUrl}
+                              alt={lib.coverCaption || lib.name}
                               fill
                               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                               className="object-cover transition-transform duration-500 group-hover:scale-105"
                             />
-                            <div className="absolute inset-0 bg-gradient-to-t from-[#171A23]/65 via-transparent to-transparent" />
-                            <span className="absolute bottom-3 left-3 rounded-full bg-[#171A23]/70 backdrop-blur px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                              Space Preview Photo
-                            </span>
-                          </>
-                        )}
+                          ) : (
+                            <>
+                              <Image
+                                src={fallbackImg}
+                                alt={`${lib.name} reading hall preview`}
+                                fill
+                                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                                className="object-cover transition-transform duration-500 group-hover:scale-105"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-[#171A23]/65 via-transparent to-transparent" />
+                              <span className="absolute bottom-3 left-3 rounded-full bg-[#171A23]/70 backdrop-blur px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                                Space Preview Photo
+                              </span>
+                            </>
+                          )}
+                        </Link>
 
-                        <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleSaved({
+                              slug: lib.slug,
+                              branchId: lib.branchId,
+                              name: lib.name,
+                              branchName: lib.branchName,
+                              city: lib.city,
+                              coverPhotoUrl: lib.coverPhotoUrl || fallbackImg,
+                              availableSeats: lib.availableSeats,
+                              totalSeats: lib.totalSeats,
+                              minMonthlyRupees: lib.nonReservedMonthlyPaise
+                                ? Math.round(lib.nonReservedMonthlyPaise / 100)
+                                : lib.reservedMonthlyPaise
+                                  ? Math.round(lib.reservedMonthlyPaise / 100)
+                                  : null,
+                            })
+                          }
+                          aria-label={isSaved(lib.branchId) ? "Remove saved library" : "Save library"}
+                          className="absolute right-3 bottom-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#111827] shadow-md active:scale-90 transition"
+                        >
+                          <Heart
+                            className={`h-4 w-4 ${
+                              isSaved(lib.branchId) ? "fill-[#E11D48] text-[#E11D48]" : ""
+                            }`}
+                          />
+                        </button>
+
+                        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
                           {topOffer ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#365CFF] px-3 py-1 text-[11px] font-bold text-white shadow-xs">
                               <Tag className="h-3 w-3" />
@@ -639,13 +673,13 @@ export default function DiscoverLibrariesPage() {
                         </div>
 
                         {lib.coverCaption && (
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#171A23]/75 via-[#171A23]/25 to-transparent px-3.5 pt-6 pb-2.5">
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#171A23]/75 via-[#171A23]/25 to-transparent px-3.5 pt-6 pb-2.5">
                             <div className="text-xs font-semibold text-white truncate">
                               {lib.coverCaption}
                             </div>
                           </div>
                         )}
-                      </Link>
+                      </div>
 
                       {/* Card Body */}
                       <div className="p-5 space-y-3.5">

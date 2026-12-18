@@ -11,6 +11,7 @@ import {
   Tag,
   CheckCircle2,
   Clock,
+  ArrowLeft,
 } from "lucide-react";
 import {
   formatShiftLabel,
@@ -21,6 +22,8 @@ import {
 import { compressImageFileForUpload } from "@/lib/client-image";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { AppToast, DashboardSkeleton } from "@/components/ui/DesignSystem";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface PublicBranchInfo {
   id: string;
@@ -57,6 +60,7 @@ function StudentJoinFormInner() {
   const params = useParams<{ slug: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
 
   const preBranchId = searchParams.get("branchId") || "";
   const preShiftRaw = (searchParams.get("shift") || "FULL_TIME").toUpperCase();
@@ -284,44 +288,63 @@ function StudentJoinFormInner() {
   }
 
   return (
-    <div className="relative min-h-dvh overflow-x-clip bg-[#F7F7F5] text-[#171A23] pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <SculpturalWhiteBackdrop mode="subtle" />
+    <div
+      className={`relative min-h-dvh overflow-x-clip pb-[max(2rem,env(safe-area-inset-bottom))] ${
+        isNativeApp ? "bg-[#F7F8FA] text-[#111827]" : "bg-[#F7F7F5] text-[#171A23]"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="subtle" />}
 
       <div className="relative z-10 flex min-h-dvh flex-col">
-        <SculpturalHeader
-          backHref={safeReturnTo || `/libraries/${params.slug}`}
-          backLabel={safeReturnTo ? "Back to Students" : `Back to ${libraryName || "Library"}`}
-          rightSecondaryHref="/student/login"
-          rightSecondaryLabel="Student Login"
-          rightPrimaryHref=""
-          rightPrimaryLabel=""
-        />
+        {isNativeApp ? (
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#E6E9F0] bg-white/95 backdrop-blur-xl px-4 pb-3 pt-[max(10px,env(safe-area-inset-top))]">
+            <Link
+              href={safeReturnTo || `/libraries/${params.slug}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E6E9F0] bg-[#F7F8FA] px-3 text-xs font-bold text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back
+            </Link>
+            <span className="truncate text-sm font-extrabold text-[#111827]">
+              Join {libraryName || "Library"}
+            </span>
+            <Link href="/student/login" className="shrink-0 text-xs font-bold text-[#365CFF]">
+              Login
+            </Link>
+          </header>
+        ) : (
+          <SculpturalHeader
+            backHref={safeReturnTo || `/libraries/${params.slug}`}
+            backLabel={safeReturnTo ? "Back to Students" : `Back to ${libraryName || "Library"}`}
+            rightSecondaryHref="/student/login"
+            rightSecondaryLabel="Student Login"
+            rightPrimaryHref=""
+            rightPrimaryLabel=""
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 py-8">
-          <div className="mb-7 rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF]/90 backdrop-blur-xl p-6 sm:p-7 shadow-[0_18px_46px_-28px_rgba(23,26,35,0.14)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <main className={`mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 ${isNativeApp ? "py-4" : "py-8"}`}>
+          <div className="mb-6 rounded-[2rem] border border-[#E6E9F0] bg-[#FFFFFF]/95 p-5 sm:p-7 shadow-[0_14px_34px_-24px_rgba(17,24,39,0.12)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#E5E5E2] bg-[#F0F0EE] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#365CFF]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E6E9F0] bg-[#EEF2FF] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#365CFF]">
                 <Lock className="h-3 w-3" /> Private Student Membership
               </div>
-              <h1 className="mt-2.5 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171A23]">
+              <h1 className="mt-2.5 text-xl sm:text-3xl font-extrabold tracking-tight text-[#111827]">
                 Join {libraryName || "Library"}
               </h1>
-              <p className="mt-1 text-xs sm:text-sm text-[#646A75] flex items-center gap-1.5">
+              <p className="mt-1 text-xs sm:text-sm text-[#6B7280] flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-[#365CFF] shrink-0" />
                 Your profile details and uploaded KYC documents stay completely private.
               </p>
             </div>
-            <span className="inline-flex items-center gap-2 self-start sm:self-center rounded-full border border-[#E5E5E2] bg-[#F7F7F5] px-3.5 py-2 text-xs font-semibold text-[#171A23] shrink-0">
-              <span className="h-2 w-2 rounded-full bg-[#C9EA45] ring-1 ring-[#171A23]/15" />
+            <span className="inline-flex items-center gap-2 self-start sm:self-center rounded-full border border-[#E6E9F0] bg-[#F7F8FA] px-3.5 py-2 text-xs font-semibold text-[#111827] shrink-0">
+              <span className="h-2 w-2 rounded-full bg-[#C9EA45] ring-1 ring-[#111827]/15" />
               3-Step Verified Admission
             </span>
           </div>
 
-          {error && (
-            <div className="mb-6 rounded-2xl border border-[#F18B82] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#171A23] shadow-xs">
-              {error}
-            </div>
-          )}
+          <div className="mb-5">
+            <AppToast message={error} tone="error" onDismiss={() => setError(null)} />
+          </div>
 
           <form onSubmit={handleSubmit} className="grid gap-8 lg:grid-cols-12 items-start">
             {/* Left 8 Columns: 3 Crisp Registration Steps */}
@@ -911,8 +934,10 @@ export default function StudentJoinPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#F7F7F5] p-10 text-sm text-[#646A75]">
-          Loading registration form...
+        <div className="min-h-screen bg-[#F7F8FA] p-4 sm:p-10">
+          <div className="mx-auto max-w-4xl">
+            <DashboardSkeleton />
+          </div>
         </div>
       }
     >

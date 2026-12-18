@@ -19,6 +19,7 @@ import {
   Sparkles,
   ArrowRight,
   Grid2x2,
+  Heart,
 } from "lucide-react";
 import { formatOpeningHoursLabel, isBranch24x7, type OpeningHoursMap } from "@/lib/timing";
 import { getEnabledShiftOptions, type ShiftPricingMap } from "@/lib/shifts";
@@ -26,6 +27,10 @@ import { FacilityBadges } from "@/components/facilities/FacilityUI";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
 import { useIsNativeApp } from "@/lib/mobile-app-mode";
+import {
+  recordRecentlyViewedLibrary,
+  useSavedAndRecentLibraries,
+} from "@/lib/student-preferences";
 
 interface BranchPhoto {
   id: string;
@@ -63,6 +68,7 @@ interface BranchDetail {
 export default function LibraryDetailPage() {
   const params = useParams<{ slug: string }>();
   const isNativeApp = useIsNativeApp();
+  const { isSaved, toggleSaved } = useSavedAndRecentLibraries();
   const [library, setLibrary] = useState<{
     slug: string;
     name: string;
@@ -101,8 +107,26 @@ export default function LibraryDetailPage() {
           const matched = requestedBranchId
             ? allBranches.filter((b) => b.id === requestedBranchId)
             : [];
-          setBranches(matched.length > 0 ? matched : allBranches);
+          const resolvedBranches = matched.length > 0 ? matched : allBranches;
+          setBranches(resolvedBranches);
           setActiveOffers(j.data.activeOffers ?? []);
+          const first = resolvedBranches[0];
+          if (first) {
+            const feeList = (first.categories ?? [])
+              .map((c) => c.defaultMonthlyFeePaise)
+              .filter((f): f is number => typeof f === "number" && f > 0);
+            recordRecentlyViewedLibrary({
+              slug: j.data.library.slug,
+              branchId: first.id,
+              name: j.data.library.name,
+              branchName: first.name,
+              city: first.city || j.data.library.city,
+              coverPhotoUrl: first.photos?.[0]?.url || null,
+              availableSeats: first.availableSeats,
+              totalSeats: first.totalSeats,
+              minMonthlyRupees: feeList.length > 0 ? Math.round(Math.min(...feeList) / 100) : null,
+            });
+          }
         }
       })
       .catch(() => setError("Unable to load library details right now."));
@@ -179,12 +203,40 @@ export default function LibraryDetailPage() {
             <span className="truncate text-sm font-extrabold text-[#111827]">
               {library.name}
             </span>
-            <Link
-              href={`/libraries/${library.slug}/onboard${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
-              className="shrink-0 rounded-full bg-[#EEF2FF] px-3 py-1.5 text-[11px] font-bold text-[#365CFF]"
-            >
-              Enquire
-            </Link>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {primaryBranch && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    toggleSaved({
+                      slug: library.slug,
+                      branchId: primaryBranch.id,
+                      name: library.name,
+                      branchName: primaryBranch.name,
+                      city: primaryBranch.city || library.city,
+                      coverPhotoUrl: allPhotos[0]?.url || null,
+                      availableSeats: primaryBranch.availableSeats,
+                      totalSeats: primaryBranch.totalSeats,
+                      minMonthlyRupees: startingPrice !== null ? Math.round(startingPrice / 100) : null,
+                    })
+                  }
+                  aria-label={isSaved(primaryBranch.id) ? "Remove saved library" : "Save library"}
+                  className="flex h-8.5 w-8.5 items-center justify-center rounded-full border border-[#E5E7EB] bg-[#F8FAFC] text-[#111827]"
+                >
+                  <Heart
+                    className={`h-4 w-4 ${
+                      isSaved(primaryBranch.id) ? "fill-[#E11D48] text-[#E11D48]" : ""
+                    }`}
+                  />
+                </button>
+              )}
+              <Link
+                href={`/libraries/${library.slug}/onboard${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+                className="shrink-0 rounded-full bg-[#EEF2FF] px-3 py-1.5 text-[11px] font-bold text-[#365CFF]"
+              >
+                Enquire
+              </Link>
+            </div>
           </div>
         ) : (
           <SculpturalHeader
@@ -524,12 +576,26 @@ export default function LibraryDetailPage() {
                 ))}
               </div>
 
-              {/* House Rules & Terms */}
+              {/* House Rules & Terms + Transparent Renewal/Cancellation Clarity */}
               <section className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 sm:p-7 space-y-3 shadow-[0_14px_34px_-22px_rgba(23,26,35,0.12)]">
                 <h3 className="flex items-center gap-2 text-base font-extrabold text-[#171A23]">
                   <ShieldAlert className="h-5 w-5 text-[#F18B82]" />
-                  House Rules &amp; Library Terms &amp; Conditions
+                  House Rules, Billing &amp; Cancellation Policy
                 </h3>
+                <div className="grid gap-2.5 sm:grid-cols-2 text-xs">
+                  <div className="rounded-2xl border border-[#E6E9F0] bg-[#F7F8FA] p-3.5 space-y-1">
+                    <div className="font-bold text-[#111827]">Manual Monthly Renewals</div>
+                    <p className="text-[#6B7280] leading-relaxed">
+                      Zero automatic UPI/card debits. Renew manually each month or pay via branch receipt.
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#E6E9F0] bg-[#F7F8FA] p-3.5 space-y-1">
+                    <div className="font-bold text-[#111827]">Cancellation &amp; Seat Vacating</div>
+                    <p className="text-[#6B7280] leading-relaxed">
+                      Fee refunds and mid-cycle adjustments follow the library&apos;s branch policy below.
+                    </p>
+                  </div>
+                </div>
                 <pre className="whitespace-pre-wrap font-sans text-xs sm:text-sm text-[#646A75] leading-relaxed">
                   {library.termsAndConditions}
                 </pre>

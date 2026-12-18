@@ -13,6 +13,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { formatOpeningHoursLabel, type OpeningHoursMap } from "@/lib/timing";
+import { DashboardSkeleton } from "@/components/ui/DesignSystem";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface DemoBranchOption {
   id: string;
@@ -47,6 +49,7 @@ function DemoBookingInner() {
   const params = useParams<{ slug: string }>();
   const searchParams = useSearchParams();
   const preBranchId = searchParams.get("branchId") || "";
+  const isNativeApp = useIsNativeApp();
 
   const [libraryName, setLibraryName] = useState("");
   const [branches, setBranches] = useState<DemoBranchOption[]>([]);
@@ -115,22 +118,34 @@ function DemoBookingInner() {
   }
 
   if (loading) {
-    return <div className="min-h-screen bg-slate-50 p-10 text-sm text-slate-500">Loading demo options...</div>;
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] p-4 sm:p-10">
+        <div className="mx-auto max-w-4xl">
+          <DashboardSkeleton />
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50/70 text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 sm:px-6 py-3.5">
+    <div
+      className={`min-h-screen bg-[#F7F8FA] text-[#111827] pb-[max(2rem,env(safe-area-inset-bottom))]`}
+    >
+      <header
+        className={`sticky top-0 z-30 border-b border-[#E6E9F0] bg-white/95 backdrop-blur-md ${
+          isNativeApp ? "pt-[max(10px,env(safe-area-inset-top))]" : "pt-3.5"
+        }`}
+      >
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 sm:px-6 pb-3.5">
           <Link
             href={`/libraries/${params.slug}`}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            className="inline-flex items-center gap-2 rounded-full border border-[#E6E9F0] bg-[#F7F8FA] px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#111827] hover:bg-[#E6E9F0]/50"
           >
             <ArrowLeft className="h-4 w-4" /> Back to {libraryName || "Library"}
           </Link>
           <Link
             href={`/libraries/${params.slug}/join`}
-            className="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+            className="rounded-full bg-[#365CFF] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#2a4de0]"
           >
             Full Membership Join →
           </Link>
@@ -170,7 +185,7 @@ function DemoBookingInner() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Demo Pass Type</span>
-                <span className="font-extrabold text-[#FF385C]">
+                <span className="font-extrabold text-[#365CFF]">
                   {confirmed.isFreeSnapshot
                     ? `FREE DEMO (${confirmed.durationDaysSnapshot} Day)`
                     : `PAID DEMO — ₹${Math.round(confirmed.feePaiseSnapshot / 100)} (${confirmed.durationDaysSnapshot} Day)`}
@@ -409,7 +424,15 @@ function DemoBookingInner() {
 
 export default function BookLibraryDemoPage() {
   return (
-    <Suspense fallback={<div className="p-10 text-sm text-slate-500">Loading demo booking...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F7F8FA] p-4 sm:p-10">
+          <div className="mx-auto max-w-4xl">
+            <DashboardSkeleton />
+          </div>
+        </div>
+      }
+    >
       <DemoBookingInner />
     </Suspense>
   );

@@ -12,11 +12,11 @@ import {
   Clock,
   FileText,
   Gamepad2,
+  Heart,
   Lock,
   ShieldCheck,
   Sparkles,
   Tag,
-  X,
 } from "lucide-react";
 import { StudentExtensionCards } from "@/components/student/StudentExtensionCards";
 import { StudentMonthlyBillingCard } from "@/components/student/StudentMonthlyBillingCard";
@@ -26,7 +26,9 @@ import { VerifiedReviewCard } from "@/components/reviews/VerifiedReviewCard";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalMini3DWidget } from "@/components/sculptural/SculpturalMini3DWidget";
 import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { AppToast, DashboardSkeleton } from "@/components/ui/DesignSystem";
 import { useIsNativeApp } from "@/lib/mobile-app-mode";
+import { useSavedAndRecentLibraries } from "@/lib/student-preferences";
 import { formatShiftLabel } from "@/lib/shifts";
 
 function formatInrFromPaise(paise: number) {
@@ -148,6 +150,7 @@ export default function StudentPortalPage() {
   const [pendingSeatIdParam, setPendingSeatIdParam] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState<"all" | "library" | "account" | "payments">("all");
   const isNativeApp = useIsNativeApp();
+  const { saved, toggleSaved } = useSavedAndRecentLibraries();
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -179,13 +182,13 @@ export default function StudentPortalPage() {
   if (!data) {
     return (
       <div
-        className={`relative min-h-screen p-6 sm:p-10 text-sm text-[#646A75] ${
-          isNativeApp ? "bg-[#F5F7FB] pb-[calc(92px+env(safe-area-inset-bottom))]" : "bg-[#F7F7F5]"
+        className={`relative min-h-screen p-4 sm:p-8 ${
+          isNativeApp ? "bg-[#F7F8FA] pb-[calc(92px+env(safe-area-inset-bottom))]" : "bg-[#F7F7F5]"
         }`}
       >
         {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
-        <div className="relative z-10 mx-auto max-w-5xl rounded-[2rem] border border-white/85 bg-white/75 backdrop-blur-xl p-8 shadow-xs">
-          Loading your ChapterAtoZ digital library pass...
+        <div className="relative z-10 mx-auto max-w-5xl">
+          <DashboardSkeleton />
         </div>
         <MobileBottomTabBar />
       </div>
@@ -402,33 +405,8 @@ export default function StudentPortalPage() {
                 </div>
               )}
 
-            {error && (
-              <div className="rounded-2xl border border-[#F18B82] bg-[#FFFFFF] px-4 py-3 text-xs sm:text-sm font-semibold text-[#171A23] flex items-center justify-between gap-3 shadow-xs">
-                <span>{error}</span>
-                <button
-                  type="button"
-                  onClick={() => setError(null)}
-                  aria-label="Close error"
-                  className="text-[#646A75] hover:text-[#171A23]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-
-            {notice && (
-              <div className="rounded-2xl border border-[#C9EA45] bg-[#FFFFFF] px-4 py-3 text-xs sm:text-sm font-semibold text-[#171A23] flex items-center justify-between gap-3 shadow-xs">
-                <span>{notice}</span>
-                <button
-                  type="button"
-                  onClick={() => setNotice(null)}
-                  aria-label="Close notice"
-                  className="text-[#646A75] hover:text-[#171A23]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            )}
+            <AppToast message={error} tone="error" onDismiss={() => setError(null)} />
+            <AppToast message={notice} tone="success" onDismiss={() => setNotice(null)} />
 
             {/* Digital Library Pass & Profile Card */}
             {showLibrary && (
@@ -681,6 +659,51 @@ export default function StudentPortalPage() {
                   <pre className="whitespace-pre-wrap rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 font-sans text-xs text-[#646A75] leading-relaxed">
                     {data.library.termsAndConditions}
                   </pre>
+                </section>
+
+                {/* Saved Study Libraries */}
+                <section className="rounded-[2rem] border border-[#E6E9F0] bg-[#FFFFFF] p-5 sm:p-7 space-y-4 shadow-[0_14px_36px_-24px_rgba(23,26,35,0.12)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-base font-extrabold text-[#171A23]">
+                      <Heart className="h-4 w-4 text-[#E11D48]" />
+                      Saved Libraries ({saved.length})
+                    </h2>
+                    <Link href="/libraries" className="text-xs font-bold text-[#365CFF] hover:underline">
+                      Discover More →
+                    </Link>
+                  </div>
+                  {saved.length === 0 ? (
+                    <p className="text-xs text-[#646A75]">
+                      Bookmark study halls while browsing to compare shifts and seat availability here.
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {saved.map((item) => (
+                        <div
+                          key={item.branchId}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6E9F0] bg-[#F7F8FA] p-3"
+                        >
+                          <Link
+                            href={`/libraries/${item.slug}?branchId=${item.branchId}`}
+                            className="min-w-0 flex-1"
+                          >
+                            <div className="text-sm font-bold text-[#111827] truncate">{item.name}</div>
+                            <div className="text-xs text-[#6B7280] truncate">
+                              {item.branchName} · {item.city}
+                            </div>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => toggleSaved(item)}
+                            aria-label="Remove saved library"
+                            className="rounded-xl p-2 text-[#E11D48] hover:bg-white transition"
+                          >
+                            <Heart className="h-4 w-4 fill-[#E11D48]" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
               </div>
             )}

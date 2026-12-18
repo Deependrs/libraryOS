@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BookOpen, Building2, Compass, GraduationCap, Layers, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { ArrowRight, ArrowLeft, BookOpen, Building2, Compass, GraduationCap, Layers, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 const PROMISE_PILLARS = [
   {
@@ -78,18 +80,41 @@ const ECOSYSTEM_NODES = [
 ];
 
 export default function AboutPage() {
+  const isNativeApp = useIsNativeApp();
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23]">
-      <SculpturalWhiteBackdrop mode="rich" />
+    <div
+      className={`relative min-h-screen overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F7F8FA] text-[#111827] pb-[calc(92px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23]"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <SculpturalHeader
-          subtitle="About Us"
-          rightSecondaryHref="/help"
-          rightSecondaryLabel="Help Center"
-          rightPrimaryHref="/libraries"
-          rightPrimaryLabel="Explore Libraries"
-        />
+        {isNativeApp ? (
+          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E6E9F0] bg-white/95 backdrop-blur-xl px-4 pb-3 pt-[max(10px,env(safe-area-inset-top))]">
+            <Link
+              href="/m/account"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E6E9F0] bg-[#F7F8FA] px-3 text-xs font-bold text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Account
+            </Link>
+            <span className="text-sm font-extrabold text-[#111827]">About ChapterAtoZ</span>
+            <Link href="/help" className="text-xs font-bold text-[#365CFF]">
+              Help
+            </Link>
+          </header>
+        ) : (
+          <SculpturalHeader
+            subtitle="About Us"
+            rightSecondaryHref="/help"
+            rightSecondaryLabel="Help Center"
+            rightPrimaryHref="/libraries"
+            rightPrimaryLabel="Explore Libraries"
+          />
+        )}
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-12">
           {/* Hero */}
@@ -307,6 +332,7 @@ export default function AboutPage() {
           </section>
         </main>
       </div>
+      <MobileBottomTabBar />
     </div>
   );
 }

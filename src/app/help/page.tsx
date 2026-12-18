@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, HelpCircle, Search, ShieldCheck, ArrowRight, RotateCcw } from "lucide-react";
+import { ChevronDown, HelpCircle, Search, ShieldCheck, ArrowRight, ArrowLeft, RotateCcw } from "lucide-react";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface HelpTopic {
   id: string;
@@ -132,6 +134,7 @@ export default function HelpCenterPage() {
     "All Topics"
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const isNativeApp = useIsNativeApp();
   const [openTopicId, setOpenTopicId] = useState<string | null>(HELP_TOPICS[0].id);
 
   const normalized = searchQuery.trim().toLowerCase();
@@ -147,17 +150,38 @@ export default function HelpCenterPage() {
   });
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23]">
-      <SculpturalWhiteBackdrop mode="rich" />
+    <div
+      className={`relative min-h-screen overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F7F8FA] text-[#111827] pb-[calc(92px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23]"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <SculpturalHeader
-          subtitle="Help Center"
-          rightSecondaryHref="/about"
-          rightSecondaryLabel="About Us"
-          rightPrimaryHref="/student/login"
-          rightPrimaryLabel="Student Login"
-        />
+        {isNativeApp ? (
+          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E6E9F0] bg-white/95 backdrop-blur-xl px-4 pb-3 pt-[max(10px,env(safe-area-inset-top))]">
+            <Link
+              href="/m/account"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E6E9F0] bg-[#F7F8FA] px-3 text-xs font-bold text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Account
+            </Link>
+            <span className="text-sm font-extrabold text-[#111827]">Help Center</span>
+            <Link href="/about" className="text-xs font-bold text-[#365CFF]">
+              About
+            </Link>
+          </header>
+        ) : (
+          <SculpturalHeader
+            subtitle="Help Center"
+            rightSecondaryHref="/about"
+            rightSecondaryLabel="About Us"
+            rightPrimaryHref="/student/login"
+            rightPrimaryLabel="Student Login"
+          />
+        )}
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 lg:px-8 py-10 sm:py-12 space-y-8">
           {/* Hero */}
@@ -318,6 +342,7 @@ export default function HelpCenterPage() {
           </section>
         </main>
       </div>
+      <MobileBottomTabBar />
     </div>
   );
 }

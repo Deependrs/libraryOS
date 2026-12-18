@@ -18,17 +18,31 @@
   --destructive-foreground: #ffffff;
   --radius: 0.875rem;
 
-  /* LibraryOS — Clean White, Slate Navy & Electric Blue Design Tokens */
-  --paper: #f8fafc;
+  /* ChapterAtoZ Unified Product Design Tokens */
+  --paper: #f7f8fa;
   --card: #ffffff;
-  --primary: #2563eb;
-  --primary-deep: #1d4ed8;
-  --accent: #0284c7;
-  --secondary: #eff6ff;
-  --ink: #0f172a;
-  --muted: #475569;
-  --line: rgba(15, 23, 42, 0.1);
-  --coral: #2563eb;
+  --primary: #365cff;
+  --primary-deep: #202b50;
+  --accent: #7551e8;
+  --secondary: #eef2ff;
+  --ink: #111827;
+  --muted: #6b7280;
+  --line: #e6e9f0;
+  --coral: #365cff;
+
+  --ca-bg: #f7f8fa;
+  --ca-surface: #ffffff;
+  --ca-surface-subtle: #f1f4f9;
+  --ca-ink: #111827;
+  --ca-ink-secondary: #4b5563;
+  --ca-ink-muted: #6b7280;
+  --ca-primary: #365cff;
+  --ca-navy: #202b50;
+  --ca-violet: #7551e8;
+  --ca-emerald: #059669;
+  --ca-amber: #d97706;
+  --ca-danger: #e11d48;
+  --ca-border: #e6e9f0;
 
   --green: var(--primary);
   --green-deep: var(--primary-deep);

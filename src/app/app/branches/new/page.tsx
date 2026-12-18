@@ -24,6 +24,7 @@ import { type FacilityCode } from "@/lib/facilities";
 import { FacilitySelector } from "@/components/facilities/FacilityUI";
 import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
 import { openRazorpayCheckout } from "@/lib/razorpay-client";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface DraftPhoto {
   category: "EXTERIOR" | "READING_HALL" | "STUDY_ROOM" | "LUNCH_SPACE" | "OTHER";
@@ -44,6 +45,7 @@ interface CheckoutState {
 
 export default function RegisterLibraryBranchPage() {
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
 
   const [orgName, setOrgName] = useState("");
   const [branchLimitInfo, setBranchLimitInfo] = useState<{
@@ -241,8 +243,14 @@ export default function RegisterLibraryBranchPage() {
   }
 
   return (
-    <div className="living-workspace min-h-dvh relative py-8 px-4 overflow-x-clip">
-      <LivingLibrary3DBackground />
+    <div
+      className={`min-h-dvh relative px-4 overflow-x-clip pb-[max(2rem,env(safe-area-inset-bottom))] ${
+        isNativeApp
+          ? "bg-[#F7F8FA] pt-[max(14px,env(safe-area-inset-top))]"
+          : "living-workspace py-8"
+      }`}
+    >
+      {!isNativeApp && <LivingLibrary3DBackground />}
       <div className="living-workspace-content relative z-10 mx-auto max-w-2xl lw-data-panel p-5 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
