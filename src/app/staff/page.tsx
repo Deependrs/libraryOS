@@ -498,6 +498,7 @@ export default function StaffWorkbenchPage() {
               <EnquiriesPanel
                 branches={branches}
                 librarySlug={orgSlug}
+                libraryName={orgName}
                 onProceedToAdmission={(enq) => {
                   if (orgSlug) {
                     const q = new URLSearchParams();

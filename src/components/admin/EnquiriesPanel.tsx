@@ -10,7 +10,10 @@ import {
   ExternalLink,
   CreditCard,
   AlertTriangle,
+  MessageSquare,
+  X,
 } from "lucide-react";
+import { buildStudentRegisterWhatsappLink } from "@/lib/whatsapp-link";
 
 export interface EnquiryItem {
   id: string;
@@ -42,6 +45,7 @@ interface DuplicateResolution {
 interface Props {
   branches: Array<{ id: string; name: string; code: string }>;
   librarySlug?: string;
+  libraryName?: string;
   onProceedToAdmission: (enquiry: EnquiryItem) => void;
   onOpenExistingStudentMembership?: (studentId: string, enquiry: EnquiryItem) => void;
   onNotice: (msg: string) => void;
@@ -51,6 +55,7 @@ interface Props {
 export function EnquiriesPanel({
   branches,
   librarySlug,
+  libraryName,
   onProceedToAdmission,
   onOpenExistingStudentMembership,
   onNotice,
@@ -64,6 +69,7 @@ export function EnquiriesPanel({
   const [reasonTarget, setReasonTarget] = useState<EnquiryItem | null>(null);
   const [notJoinedReason, setNotJoinedReason] = useState("");
   const [duplicateResolution, setDuplicateResolution] = useState<DuplicateResolution | null>(null);
+  const [joinChoiceTarget, setJoinChoiceTarget] = useState<EnquiryItem | null>(null);
 
   const loadEnquiries = useCallback(async () => {
     setLoading(true);
@@ -81,6 +87,15 @@ export function EnquiriesPanel({
   useEffect(() => {
     loadEnquiries();
   }, [loadEnquiries]);
+
+  useEffect(() => {
+    if (!joinChoiceTarget) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setJoinChoiceTarget(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [joinChoiceTarget]);
 
   function buildJoinPageUrl(enq: EnquiryItem, includeMobile = true) {
     if (!librarySlug) return "#";
@@ -121,7 +136,7 @@ export function EnquiriesPanel({
       });
       return;
     }
-    onProceedToAdmission(enq);
+    setJoinChoiceTarget(enq);
   }
 
   async function handleConfirmNotJoined(e: React.FormEvent) {
@@ -165,8 +180,8 @@ export function EnquiriesPanel({
               Student Enquiry Management
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click JOINED after convincing a visitor to open Admin Registration or share the pre-filled
-              Self-Register link; NOT JOINED enquiries stay preserved in history.
+              Click JOINED to choose between Student Register (desk form) or Send to Student (WhatsApp
+              self-registration link); NOT JOINED enquiries stay preserved in history.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-xl border border-slate-300 bg-slate-50/50 px-3 py-2 focus-within:border-[#16A6A1] focus-within:bg-white">
@@ -368,17 +383,6 @@ export function EnquiriesPanel({
                           >
                             <UserPlus className="h-3 w-3" /> JOINED
                           </button>
-                          {librarySlug && (
-                            <a
-                              href={buildJoinPageUrl(e, true)}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Open Student Registration Page for this enquiry"
-                              className="inline-flex items-center gap-1 rounded-full border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-[#142B49] hover:bg-teal-100"
-                            >
-                              <ExternalLink className="h-3 w-3 text-[#16A6A1]" /> Register Page
-                            </a>
-                          )}
                           <button
                             type="button"
                             onClick={() => setReasonTarget(e)}
@@ -405,6 +409,121 @@ export function EnquiriesPanel({
           </tbody>
         </table>
       </div>
+
+      {joinChoiceTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onClick={() => setJoinChoiceTarget(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="join-choice-modal-title"
+            onClick={(ev) => ev.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-[#E5E5E2] bg-white p-6 shadow-2xl space-y-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center rounded-full bg-[#E6EFF9] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#365CFF]">
+                  Enquiry Conversion
+                </span>
+                <h3
+                  id="join-choice-modal-title"
+                  className="mt-1.5 font-heading text-lg font-extrabold text-[#171A23]"
+                >
+                  Choose Registration Option
+                </h3>
+                <p className="mt-1 text-xs text-[#646A75]">
+                  Student: <strong className="text-[#171A23]">{joinChoiceTarget.fullName}</strong> (
+                  {joinChoiceTarget.mobileE164}) • {joinChoiceTarget.branchName}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close registration options"
+                onClick={() => setJoinChoiceTarget(null)}
+                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = joinChoiceTarget;
+                  setJoinChoiceTarget(null);
+                  onProceedToAdmission(target);
+                }}
+                className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#365CFF] px-4 py-3.5 text-left text-white shadow-sm hover:bg-[#2a4de0] transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                    <UserPlus className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold">1. Student Register</div>
+                    <div className="text-[11px] text-white/85">
+                      Open registration form here to admit this student now
+                    </div>
+                  </div>
+                </div>
+                <ExternalLink className="h-4 w-4 shrink-0 opacity-85" />
+              </button>
+
+              {librarySlug ? (
+                <a
+                  href={buildStudentRegisterWhatsappLink({
+                    studentName: joinChoiceTarget.fullName,
+                    studentMobile: joinChoiceTarget.mobileE164,
+                    libraryName,
+                    branchName: joinChoiceTarget.branchName,
+                    joinPath: buildJoinPageUrl(joinChoiceTarget, true),
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    const target = joinChoiceTarget;
+                    onNotice(
+                      `Opened WhatsApp to send the student registration page link to ${target.fullName} (${target.mobileE164}).`
+                    );
+                    setJoinChoiceTarget(null);
+                  }}
+                  className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#16A34A] px-4 py-3.5 text-left text-white shadow-sm hover:bg-[#15803D] transition"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                      <MessageSquare className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold">2. Send to Student (WhatsApp)</div>
+                      <div className="text-[11px] text-white/90">
+                        Send registration link on {joinChoiceTarget.mobileE164} so student fills it themselves
+                      </div>
+                    </div>
+                  </div>
+                  <ExternalLink className="h-4 w-4 shrink-0 opacity-85" />
+                </a>
+              ) : (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                  Public library link is unavailable until library slug finishes loading.
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setJoinChoiceTarget(null)}
+                className="rounded-full border border-[#E5E5E2] px-4 py-1.5 text-xs font-bold text-[#646A75] hover:bg-[#F7F7F5]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

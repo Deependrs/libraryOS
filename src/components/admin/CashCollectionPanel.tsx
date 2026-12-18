@@ -52,27 +52,15 @@ export function CashCollectionPanel({
     totalCashCollectionPaise: number;
     rejectedCount: number;
   } | null>(null);
-  const [branchWise, setBranchWise] = useState<
-    Array<{ branchId: string; branchName: string; totalPaise: number; pendingPaise: number }>
-  >([]);
-  const [reconciliations, setReconciliations] = useState<
-    Array<{
-      id: string;
-      branchName: string;
-      reconciliationDate: string;
-      expectedPaise: number;
-      countedPaise: number;
-      variancePaise: number;
-    }>
-  >([]);
   const [countedInputMap, setCountedInputMap] = useState<Record<string, string>>({});
   const [rejectTarget, setRejectTarget] = useState<CashRequestRow | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-  const [recCountedRupees, setRecCountedRupees] = useState("");
-  const [recNotes, setRecNotes] = useState("");
 
-  // Branch Cash Collection Config
-  const [mgrEnabled, setMgrEnabled] = useState(true);
+  useEffect(() => {
+    if (selectedBranchId) {
+      setBranchFilter(selectedBranchId);
+    }
+  }, [selectedBranchId]);
 
   const loadCash = useCallback(async () => {
     const params = new URLSearchParams();
@@ -84,19 +72,8 @@ export function CashCollectionPanel({
     if (j.success) {
       setRequests(j.data.requests);
       setSummary(j.data.summary);
-      setBranchWise(j.data.branchWise ?? []);
-      setReconciliations(j.data.reconciliations ?? []);
     }
-
-    if (selectedBranchId) {
-      const sRes = await fetch(`/api/branches/${selectedBranchId}/settings`);
-      const sJson = await sRes.json();
-      if (sJson.success && sJson.data.branchSettings) {
-        const cm = sJson.data.branchSettings.cashCollectionMethods;
-        setMgrEnabled(cm?.branchManager ?? true);
-      }
-    }
-  }, [branchFilter, q, selectedBranchId, statusFilter]);
+  }, [branchFilter, q, statusFilter]);
 
   useEffect(() => {
     loadCash();
@@ -144,46 +121,6 @@ export function CashCollectionPanel({
     setRejectTarget(null);
     setRejectReason("");
     onNotice("Cash payment request marked CASH_REJECTED.");
-    loadCash();
-  }
-
-  async function handleSaveCashConfig(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedBranchId) return;
-    const res = await fetch(`/api/branches/${selectedBranchId}/settings`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        cashCollectionMethods: {
-          branchManager: mgrEnabled,
-          dropBox: false,
-          cashAcceptor: false,
-        },
-        dropBoxDualVerify: false,
-      }),
-    });
-    const j = await res.json();
-    if (!j.success) return onError(j.error?.message || "Could not update cash settings");
-    onNotice("Branch cash collection methods saved.");
-  }
-
-  async function handleReconcile(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedBranchId || !recCountedRupees) return;
-    const res = await fetch("/api/cash-requests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        branchId: selectedBranchId,
-        countedPaise: Math.round(Number(recCountedRupees) * 100),
-        notes: recNotes,
-      }),
-    });
-    const j = await res.json();
-    if (!j.success) return onError(j.error?.message || "Reconciliation failed");
-    setRecCountedRupees("");
-    setRecNotes("");
-    onNotice("Daily cash reconciliation recorded.");
     loadCash();
   }
 
@@ -417,70 +354,6 @@ export function CashCollectionPanel({
             )}
           </tbody>
         </table>
-      </div>
-
-      {/* Config + Reconciliation */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <form onSubmit={handleSaveCashConfig} className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900">
-            Configurable Cash Collection Methods (Selected Branch)
-          </h3>
-          <div className="space-y-2 text-xs">
-            <label className="flex items-center gap-2 font-semibold cursor-pointer">
-              <input type="checkbox" checked={mgrEnabled} onChange={(e) => setMgrEnabled(e.target.checked)} />
-              Branch Manager Direct Cash Collection
-            </label>
-          </div>
-          <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white">
-            Save Cash Settings
-          </button>
-        </form>
-
-        <form onSubmit={handleReconcile} className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900">Branch Cash Reconciliation</h3>
-          <div className="flex flex-wrap gap-2">
-            <input
-              required
-              type="number"
-              min={0}
-              value={recCountedRupees}
-              onChange={(e) => setRecCountedRupees(e.target.value)}
-              placeholder="Physical Counted Cash Today (₹)"
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            />
-            <input
-              value={recNotes}
-              onChange={(e) => setRecNotes(e.target.value)}
-              placeholder="Reconciliation notes..."
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            />
-            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">
-              Reconcile
-            </button>
-          </div>
-          {branchWise.length > 0 && (
-            <div className="text-xs text-slate-600 space-y-1">
-              <div className="font-bold text-slate-800">Branch-Wise Cash Summary:</div>
-              {branchWise.map((bw) => (
-                <div key={bw.branchId} className="flex justify-between">
-                  <span>{bw.branchName}</span>
-                  <span>
-                    Collected: <strong>{formatMoney(bw.totalPaise)}</strong> • Pending:{" "}
-                    <strong>{formatMoney(bw.pendingPaise)}</strong>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          {reconciliations.length > 0 && (
-            <div className="text-[11px] text-slate-500 pt-1">
-              Latest Reconciliation ({reconciliations[0].reconciliationDate}): Expected{" "}
-              {formatMoney(reconciliations[0].expectedPaise)}, Counted{" "}
-              {formatMoney(reconciliations[0].countedPaise)}, Variance{" "}
-              {formatMoney(reconciliations[0].variancePaise)}
-            </div>
-          )}
-        </form>
       </div>
     </div>
   );

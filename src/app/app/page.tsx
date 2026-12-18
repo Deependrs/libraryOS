@@ -666,6 +666,29 @@ export default function LibraryOwnerDashboardPage() {
     setNotice("Monthly reminder schedule & grace period rules saved.");
   }
 
+  function handleProceedEnquiryToRegister(enq: EnquiryItem) {
+    setErrorMsg(null);
+    setNotice(null);
+    setPendingEnquiryForAdmission(enq);
+    setSelectedBranchId(enq.branchId);
+    const slug = orgCtx?.organization.slug;
+    if (slug) {
+      const q = new URLSearchParams({
+        branchId: enq.branchId,
+        name: enq.fullName,
+        mobile: enq.mobileE164.replace(/^\+91/, ""),
+        shift: enq.preferredShift || "FULL_TIME",
+        seatType: enq.seatPreference === "RESERVED" ? "RESERVED" : "NON_RESERVED",
+        enquiryId: enq.id,
+        staffMode: "1",
+        returnTo: "/app?tab=students",
+      });
+      router.push(`/libraries/${slug}/join?${q.toString()}`);
+      return;
+    }
+    setTab("students");
+  }
+
   async function refreshStaffList() {
     const [sRes, meRes] = await Promise.all([
       fetch("/api/staff"),
@@ -2684,13 +2707,8 @@ export default function LibraryOwnerDashboardPage() {
                   <EnquiriesPanel
                     branches={branches}
                     librarySlug={orgCtx?.organization.slug}
-                    onProceedToAdmission={(enq) => {
-                      setErrorMsg(null);
-                      setNotice(null);
-                      setPendingEnquiryForAdmission(enq);
-                      setSelectedBranchId(enq.branchId);
-                      setTab("students");
-                    }}
+                    libraryName={orgCtx?.organization.name}
+                    onProceedToAdmission={handleProceedEnquiryToRegister}
                     onOpenExistingStudentMembership={(studentId, enq) => {
                       setErrorMsg(null);
                       setNotice(null);
@@ -2809,13 +2827,8 @@ export default function LibraryOwnerDashboardPage() {
           <EnquiriesPanel
             branches={branches}
             librarySlug={orgCtx?.organization.slug}
-            onProceedToAdmission={(enq) => {
-              setErrorMsg(null);
-              setNotice(null);
-              setPendingEnquiryForAdmission(enq);
-              setSelectedBranchId(enq.branchId);
-              setTab("students");
-            }}
+            libraryName={orgCtx?.organization.name}
+            onProceedToAdmission={handleProceedEnquiryToRegister}
             onOpenExistingStudentMembership={(studentId, enq) => {
               setErrorMsg(null);
               setNotice(null);
