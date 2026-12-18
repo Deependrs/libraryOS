@@ -20,7 +20,10 @@
     "cap:sync": "npx cap sync",
     "cap:assets": "npx @capacitor/assets generate --android --ios --iconBackgroundColor #F7F7F5 --splashBackgroundColor #F7F7F5",
     "cap:open:android": "npx cap open android",
-    "cap:open:ios": "npx cap open ios"
+    "cap:open:ios": "npx cap open ios",
+    "android:apk:debug": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process'); const env={...process.env}; if(!env.ANDROID_HOME){const def=path.join(env.LOCALAPPDATA||'','Android','Sdk'); if(fs.existsSync(def)) env.ANDROID_HOME=def;} const cmd=process.platform==='win32'?'gradlew.bat':'./gradlew'; const r=cp.spawnSync(cmd,['assembleDebug'],{cwd:'android',stdio:'inherit',env,shell:true}); process.exit(r.status??1);\"",
+    "android:apk:release": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process'); const env={...process.env}; if(!env.ANDROID_HOME){const def=path.join(env.LOCALAPPDATA||'','Android','Sdk'); if(fs.existsSync(def)) env.ANDROID_HOME=def;} const cmd=process.platform==='win32'?'gradlew.bat':'./gradlew'; const r=cp.spawnSync(cmd,['assembleRelease'],{cwd:'android',stdio:'inherit',env,shell:true}); process.exit(r.status??1);\"",
+    "android:aab:release": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process'); const env={...process.env}; if(!env.ANDROID_HOME){const def=path.join(env.LOCALAPPDATA||'','Android','Sdk'); if(fs.existsSync(def)) env.ANDROID_HOME=def;} const cmd=process.platform==='win32'?'gradlew.bat':'./gradlew'; const r=cp.spawnSync(cmd,['bundleRelease'],{cwd:'android',stdio:'inherit',env,shell:true}); process.exit(r.status??1);\""
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^7.3.0",

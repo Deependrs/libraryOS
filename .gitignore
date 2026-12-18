@@ -12,3 +12,11 @@ test-results/
 .DS_Store
 Thumbs.db
 storage-local/
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive
+AuthKey_*.p8

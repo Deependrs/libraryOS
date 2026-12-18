@@ -56,6 +56,8 @@ const envSchema = z.object({
   SMTP_FROM: z.string().optional(),
   CRON_SECRET: z.string().optional(),
   REQUIRE_STRICT_RLS: z.string().optional(),
+  IOS_APPLE_TEAM_ID: z.string().optional(),
+  ANDROID_APP_SHA256_CERT_FINGERPRINTS: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

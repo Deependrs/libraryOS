@@ -1,0 +1,257 @@
+name: iOS Build & TestFlight (macOS Runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target backend environment for Capacitor shell
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - development
+      marketing_version:
+        description: iOS Marketing Version (CFBundleShortVersionString, e.g. 1.0.0)
+        required: false
+        type: string
+        default: "1.0.0"
+      build_number:
+        description: iOS Build Number (leave blank to use run number)
+        required: false
+        type: string
+        default: ""
+      upload_testflight:
+        description: Upload signed IPA to Apple App Store Connect / TestFlight
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [master, main]
+    paths:
+      - "capacitor.config.ts"
+      - "mobile-shell/**"
+      - "ios/**"
+      - "package.json"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  ios:
+    name: Build iOS (${{ inputs.environment || 'production' }})
+    runs-on: macos-latest
+    env:
+      CAPACITOR_SERVER_URL: ${{ inputs.environment == 'development' && vars.STAGING_APP_URL || 'https://libraryos-india.vercel.app' }}
+      MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
+      BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node Dependencies
+        run: npm ci
+
+      - name: Verify Next.js TypeScript & Production Build Compatibility
+        env:
+          NODE_ENV: production
+          SESSION_SECRET: ci-build-check-session-secret-minimum-32-chars
+          OTP_HMAC_SECRET: ci-build-check-otp-hmac-secret-minimum-32-chars
+          TRIAL_FINGERPRINT_SECRET: ci-build-check-trial-secret-minimum-32-chars
+          ENCRYPTION_MASTER_KEY_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Sync Capacitor iOS Project
+        run: npx cap sync ios
+
+      - name: Install CocoaPods (If Podfile Exists)
+        run: |
+          if [ -f ios/App/Podfile ]; then
+            cd ios/App && pod install
+          else
+            echo "Capacitor iOS uses Swift Package Manager (CapApp-SPM); skipping CocoaPods."
+          fi
+
+      - name: Resolve Swift Package Dependencies
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -resolvePackageDependencies
+
+      - name: Check Apple Signing Credentials
+        id: apple_creds
+        env:
+          P12_B64: ${{ secrets.IOS_P12_CERTIFICATE_BASE64 }}
+          P12_PASS: ${{ secrets.IOS_P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$P12_B64" ] && [ -n "$P12_PASS" ] && [ -n "$PROFILE_B64" ] && [ -n "$TEAM_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Apple Signing Certificate & Provisioning Profile
+        if: steps.apple_creds.outputs.configured == 'true'
+        id: import_signing
+        env:
+          P12_B64: ${{ secrets.IOS_P12_CERTIFICATE_BASE64 }}
+          P12_PASS: ${{ secrets.IOS_P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+
+          echo "$P12_B64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          echo "$PROFILE_B64" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          security cms -D -i "$RUNNER_TEMP/app.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" "$RUNNER_TEMP/profile.plist")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" "$RUNNER_TEMP/profile.plist")
+          cp "$RUNNER_TEMP/app.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+
+          echo "profile_uuid=$PROFILE_UUID" >> "$GITHUB_OUTPUT"
+          echo "profile_name=$PROFILE_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Archive Signed iOS Release Build
+        if: steps.apple_creds.outputs.configured == 'true'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PROFILE_NAME: ${{ steps.import_signing.outputs.profile_name }}
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/ChapterAtoZ.xcarchive" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            archive
+
+      - name: Export Signed IPA
+        if: steps.apple_creds.outputs.configured == 'true'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PROFILE_NAME: ${{ steps.import_signing.outputs.profile_name }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>in.chapteratoz.app</key>
+              <string>${PROFILE_NAME}</string>
+            </dict>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/ChapterAtoZ.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ipa-output" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload Signed IPA Artifact
+        if: steps.apple_creds.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chapteratoz-ios-release-ipa-${{ inputs.environment || 'production' }}
+          path: ${{ runner.temp }}/ipa-output/*.ipa
+          retention-days: 30
+
+      - name: Upload Signed IPA to TestFlight / App Store Connect
+        if: steps.apple_creds.outputs.configured == 'true' && inputs.upload_testflight == true
+        env:
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          if [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_PRIVATE_KEY" ]; then
+            echo "::error::TestFlight upload requested, but APPSTORE_ISSUER_ID / APPSTORE_API_KEY_ID / APPSTORE_API_PRIVATE_KEY secrets are missing."
+            exit 1
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          printf "%s\n" "$ASC_PRIVATE_KEY" > "$KEY_FILE"
+          IPA_FILE=$(ls "$RUNNER_TEMP"/ipa-output/*.ipa | head -n 1)
+          xcrun altool --upload-app --type ios -f "$IPA_FILE" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Build Unsigned Release Verification (When Apple Signing Secrets Not Set)
+        if: steps.apple_creds.outputs.configured != 'true'
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            build
+
+      - name: Upload Unsigned Simulator App Verification Artifact
+        if: steps.apple_creds.outputs.configured != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chapteratoz-ios-simulator-verify-${{ inputs.environment || 'production' }}
+          path: ${{ runner.temp }}/DerivedData/Build/Products/Release-iphonesimulator/App.app
+          retention-days: 14
+
+      - name: Cleanup Sensitive Apple Keychain & Keys
+        if: always()
+        run: |
+          if [ -n "${KEYCHAIN_PATH:-}" ] && [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+          rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/app.mobileprovision" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/ExportOptions.plist"
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+
+      - name: Write iOS Build Summary
+        if: always()
+        run: |
+          echo "## iOS Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Environment:** ${{ inputs.environment || 'production' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Server URL:** $CAPACITOR_SERVER_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Version:** $MARKETING_VERSION ($BUILD_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Apple Signed IPA:** ${{ steps.apple_creds.outputs.configured }}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.apple_creds.outputs.configured }}" != "true" ]; then
+            echo "- **Next Step for IPA & TestFlight:** Add \`IOS_P12_CERTIFICATE_BASE64\`, \`IOS_P12_PASSWORD\`, \`IOS_PROVISIONING_PROFILE_BASE64\`, and \`APPLE_TEAM_ID\` (plus \`APPSTORE_ISSUER_ID\`, \`APPSTORE_API_KEY_ID\`, \`APPSTORE_API_PRIVATE_KEY\` for TestFlight) to GitHub Repository Secrets." >> "$GITHUB_STEP_SUMMARY"
+          fi
