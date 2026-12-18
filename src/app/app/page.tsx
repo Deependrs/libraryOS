@@ -58,6 +58,8 @@ import { TenantWhatsappBillingPanel } from "@/components/admin/TenantWhatsappBil
 import { VerifiedReviewCard } from "@/components/reviews/VerifiedReviewCard";
 import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
 import { SculpturalMini3DWidget } from "@/components/sculptural/SculpturalMini3DWidget";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
+import Link from "next/link";
 
 type TabId =
   | "overview"
@@ -139,6 +141,7 @@ export default function LibraryOwnerDashboardPage() {
   const tCommon = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
 
   const [tab, setTab] = useState<TabId>("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -1920,8 +1923,12 @@ export default function LibraryOwnerDashboardPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="living-workspace min-h-dvh relative flex flex-col lg:flex-row overflow-x-clip">
-        <LivingLibrary3DBackground />
+      <div
+        className={`living-workspace min-h-dvh relative flex flex-col lg:flex-row overflow-x-clip ${
+          isNativeApp ? "bg-[#F5F7FB]" : ""
+        }`}
+      >
+        {!isNativeApp && <LivingLibrary3DBackground />}
 
         {/* Desktop & Tablet Collapsible Sculptural White Sidebar */}
         <aside
@@ -2148,11 +2155,25 @@ export default function LibraryOwnerDashboardPage() {
           )}
         </AnimatePresence>
 
-        <main className="living-workspace-content relative z-10 flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8 min-w-0">
+        <main
+          className={`living-workspace-content relative z-10 flex-1 min-w-0 ${
+            isNativeApp
+              ? "px-3.5 pt-[max(12px,env(safe-area-inset-top))] pb-[calc(84px+env(safe-area-inset-bottom))]"
+              : "p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8"
+          }`}
+        >
           {/* Top Frosted Header + Contextual Group Sub-Navigation */}
           <header className="lw-glass-panel px-4 sm:px-5 py-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
+                {isNativeApp && (
+                  <Link
+                    href="/m"
+                    className="lg:hidden inline-flex h-9 items-center gap-1 rounded-xl border border-[#E5E5E2] bg-[#F8FAFC] px-2.5 text-[11px] font-bold text-[#365CFF] shrink-0"
+                  >
+                    App Home
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(true)}
@@ -3759,7 +3780,7 @@ export default function LibraryOwnerDashboardPage() {
         {/* Mobile Sticky Bottom Quick-Jump Dock (lg:hidden) */}
         <nav
           aria-label="Mobile quick sections"
-          className="fixed bottom-0 inset-x-0 z-30 lg:hidden border-t border-[#E5E5E2] bg-white/95 backdrop-blur-xl px-2 py-1.5 flex items-center justify-around shadow-[0_-8px_24px_-12px_rgba(23,26,35,0.12)]"
+          className="fixed bottom-0 inset-x-0 z-30 lg:hidden border-t border-[#E5E5E2] bg-white/95 backdrop-blur-xl px-2 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-8px_24px_-12px_rgba(23,26,35,0.12)]"
         >
           {[
             { id: "sec-summary", label: "Home", icon: BarChart3 },

@@ -25,6 +25,8 @@ import { StudentPortalNav } from "@/components/student/StudentPortalNav";
 import { VerifiedReviewCard } from "@/components/reviews/VerifiedReviewCard";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalMini3DWidget } from "@/components/sculptural/SculpturalMini3DWidget";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 import { formatShiftLabel } from "@/lib/shifts";
 
 function formatInrFromPaise(paise: number) {
@@ -145,6 +147,7 @@ export default function StudentPortalPage() {
 
   const [pendingSeatIdParam, setPendingSeatIdParam] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState<"all" | "library" | "account" | "payments">("all");
+  const isNativeApp = useIsNativeApp();
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -175,11 +178,16 @@ export default function StudentPortalPage() {
 
   if (!data) {
     return (
-      <div className="relative min-h-screen bg-[#F7F7F5] p-6 sm:p-10 text-sm text-[#646A75]">
-        <SculpturalWhiteBackdrop mode="rich" />
+      <div
+        className={`relative min-h-screen p-6 sm:p-10 text-sm text-[#646A75] ${
+          isNativeApp ? "bg-[#F5F7FB] pb-[calc(92px+env(safe-area-inset-bottom))]" : "bg-[#F7F7F5]"
+        }`}
+      >
+        {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
         <div className="relative z-10 mx-auto max-w-5xl rounded-[2rem] border border-white/85 bg-white/75 backdrop-blur-xl p-8 shadow-xs">
           Loading your ChapterAtoZ digital library pass...
         </div>
+        <MobileBottomTabBar />
       </div>
     );
   }
@@ -191,8 +199,14 @@ export default function StudentPortalPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23] pb-14">
-        <SculpturalWhiteBackdrop mode="rich" />
+      <div
+        className={`relative min-h-screen overflow-x-clip ${
+          isNativeApp
+            ? "bg-[#F5F7FB] text-[#111827] pb-[calc(96px+env(safe-area-inset-bottom))]"
+            : "bg-[#F7F7F5] text-[#171A23] pb-14"
+        }`}
+      >
+        {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
 
         <div className="relative z-10">
           <StudentPortalNav
@@ -672,6 +686,7 @@ export default function StudentPortalPage() {
             )}
           </main>
         </div>
+        <MobileBottomTabBar />
       </div>
     </MotionConfig>
   );

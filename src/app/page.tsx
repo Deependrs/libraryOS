@@ -1,5 +1,7 @@
 import { listPublishedReviews } from "@/server/reviews/service";
 import { LandingExperience } from "@/components/landing/LandingExperience";
+import { MobileAppHome } from "@/components/mobile/MobileAppHome";
+import { isNativeAppRequest } from "@/lib/mobile-app-server";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +16,18 @@ async function getInitialReviews() {
   }
 }
 
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = searchParams ? await searchParams : undefined;
+  const nativeApp = await isNativeAppRequest(sp);
+
+  if (nativeApp) {
+    return <MobileAppHome />;
+  }
+
   const { reviews: initialReviews, stats: initialStats } = await getInitialReviews();
 
   return <LandingExperience initialReviews={initialReviews} initialStats={initialStats} />;

@@ -24,6 +24,7 @@ const config: CapacitorConfig = {
   appId: "in.chapteratoz.app",
   appName: "ChapterAtoZ",
   webDir: "mobile-shell",
+  appendUserAgent: "ChapterAtoZApp/1.0",
   server: {
     url: serverUrl,
     cleartext: serverUrl.startsWith("http://"),

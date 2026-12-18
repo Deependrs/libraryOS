@@ -5,8 +5,11 @@ import Link from "next/link";
 import { StudentPortalNav } from "@/components/student/StudentPortalNav";
 import { StudyTimerWorkspace } from "@/components/student/StudyTimerWorkspace";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 export default function StudentTimerPage() {
+  const isNativeApp = useIsNativeApp();
   const [actor, setActor] = useState<{
     libraryName?: string;
     branchName?: string;
@@ -33,8 +36,14 @@ export default function StudentTimerPage() {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23] pb-14">
-      <SculpturalWhiteBackdrop mode="rich" />
+    <div
+      className={`relative min-h-screen overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F5F7FB] text-[#111827] pb-[calc(96px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23] pb-14"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
 
       <div className="relative z-10">
         <StudentPortalNav
@@ -72,6 +81,7 @@ export default function StudentTimerPage() {
           <StudyTimerWorkspace />
         </main>
       </div>
+      <MobileBottomTabBar />
     </div>
   );
 }

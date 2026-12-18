@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Eye, EyeOff, Lock, ShieldCheck, ArrowLeft } from "lucide-react";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 const SculpturalAccentCanvas = dynamic(
   () =>
@@ -18,6 +20,7 @@ const SculpturalAccentCanvas = dynamic(
 export default function LoginPage() {
   const t = useTranslations("auth");
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
 
   const [authMode, setAuthMode] = useState<"PASSWORD" | "OTP">("PASSWORD");
   const [identifier, setIdentifier] = useState("");
@@ -170,8 +173,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23] grid md:grid-cols-12">
-      {/* Left Sculptural White Composition Panel */}
+    <div
+      className={`min-h-screen overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F5F7FB] text-[#111827] pb-[calc(88px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23] grid md:grid-cols-12"
+      }`}
+    >
+      {/* Left Sculptural White Composition Panel (Desktop/Web only) */}
+      {!isNativeApp && (
       <div className="hidden md:flex md:col-span-6 relative overflow-hidden bg-[#F0F0EE] border-r border-[#E5E5E2]">
         <div
           className="absolute inset-0"
@@ -237,9 +247,32 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Right Column: Dominant Clean Authentication Form */}
-      <div className="md:col-span-6 flex items-center justify-center px-4 sm:px-8 py-10">
+      <div
+        className={
+          isNativeApp
+            ? "mx-auto flex w-full max-w-md flex-col px-4 pt-[max(16px,env(safe-area-inset-top))] py-6"
+            : "md:col-span-6 flex items-center justify-center px-4 sm:px-8 py-10"
+        }
+      >
+        {isNativeApp && (
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <Link
+              href="/m/account"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 text-xs font-bold text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Account
+            </Link>
+            <div className="inline-flex rounded-full border border-[#E5E7EB] bg-white p-0.5 text-[11px] font-bold">
+              <Link href="/student/login" className="rounded-full px-3 py-1 text-[#6B7280]">
+                Student
+              </Link>
+              <span className="rounded-full bg-[#365CFF] px-3 py-1 text-white">Owner</span>
+            </div>
+          </div>
+        )}
         <div className="w-full max-w-md rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 sm:p-8 shadow-[0_24px_60px_-32px_rgba(23,26,35,0.16)]">
           <div className="flex items-center justify-between">
             <Link
@@ -483,6 +516,7 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+      <MobileBottomTabBar />
     </div>
   );
 }

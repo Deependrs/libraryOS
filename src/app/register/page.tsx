@@ -23,6 +23,8 @@ import { type FacilityCode } from "@/lib/facilities";
 import { FacilitySelector } from "@/components/facilities/FacilityUI";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface DraftPhoto {
   category: "EXTERIOR" | "READING_HALL" | "STUDY_ROOM" | "LUNCH_SPACE" | "OTHER";
@@ -33,6 +35,7 @@ interface DraftPhoto {
 export default function RegisterPage() {
   const t = useTranslations("auth");
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState(false);
@@ -197,19 +200,40 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="relative min-h-dvh overflow-x-clip bg-[#F7F7F5] text-[#171A23] pb-12">
-      <SculpturalWhiteBackdrop mode="subtle" />
+    <div
+      className={`relative min-h-dvh overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F5F7FB] text-[#111827] pb-[calc(88px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23] pb-12"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="subtle" />}
 
       <div className="relative z-10 flex min-h-dvh flex-col">
-        <SculpturalHeader
-          subtitle="Owner Setup"
-          rightSecondaryHref="/libraries"
-          rightSecondaryLabel="Find Libraries"
-          rightPrimaryHref="/login"
-          rightPrimaryLabel="Owner Sign In"
-        />
+        {isNativeApp ? (
+          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#EAEDF4] bg-white/95 backdrop-blur-xl px-4 pb-3 pt-[max(10px,env(safe-area-inset-top))]">
+            <Link
+              href="/m/account"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111827]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back
+            </Link>
+            <span className="text-sm font-extrabold text-[#111827]">Register Library</span>
+            <Link href="/login" className="text-xs font-bold text-[#365CFF]">
+              Sign In
+            </Link>
+          </header>
+        ) : (
+          <SculpturalHeader
+            subtitle="Owner Setup"
+            rightSecondaryHref="/libraries"
+            rightSecondaryLabel="Find Libraries"
+            rightPrimaryHref="/login"
+            rightPrimaryLabel="Owner Sign In"
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 py-8 sm:py-10">
+        <main className={`mx-auto w-full max-w-2xl flex-1 px-4 sm:px-6 ${isNativeApp ? "py-4" : "py-8 sm:py-10"}`}>
           <div className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF] p-6 sm:p-9 shadow-[0_24px_60px_-32px_rgba(23,26,35,0.16)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-[#F0F0EE] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#365CFF]">
@@ -681,6 +705,7 @@ export default function RegisterPage() {
           </div>
         </main>
       </div>
+      <MobileBottomTabBar />
     </div>
   );
 }

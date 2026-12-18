@@ -25,6 +25,7 @@ import { getEnabledShiftOptions, type ShiftPricingMap } from "@/lib/shifts";
 import { FacilityBadges } from "@/components/facilities/FacilityUI";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface BranchPhoto {
   id: string;
@@ -61,6 +62,7 @@ interface BranchDetail {
 
 export default function LibraryDetailPage() {
   const params = useParams<{ slug: string }>();
+  const isNativeApp = useIsNativeApp();
   const [library, setLibrary] = useState<{
     slug: string;
     name: string;
@@ -155,20 +157,47 @@ export default function LibraryDetailPage() {
   const totalSeats = branches.reduce((acc, b) => acc + b.totalSeats, 0);
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23]">
-      <SculpturalWhiteBackdrop mode="rich" />
+    <div
+      className={`relative min-h-screen overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F5F7FB] text-[#111827] pb-[calc(92px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23]"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <SculpturalHeader
-          backHref="/libraries"
-          backLabel="Back to Directory"
-          rightSecondaryHref="/student/login"
-          rightSecondaryLabel="Student Login"
-          rightPrimaryHref={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
-          rightPrimaryLabel="Join This Library"
-        />
+        {isNativeApp ? (
+          <div className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#EAEDF4] bg-white/95 backdrop-blur-xl px-4 pb-3 pt-[max(10px,env(safe-area-inset-top))]">
+            <Link
+              href="/libraries"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111827] active:scale-95 transition"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Explore</span>
+            </Link>
+            <span className="truncate text-sm font-extrabold text-[#111827]">
+              {library.name}
+            </span>
+            <Link
+              href={`/libraries/${library.slug}/onboard${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+              className="shrink-0 rounded-full bg-[#EEF2FF] px-3 py-1.5 text-[11px] font-bold text-[#365CFF]"
+            >
+              Enquire
+            </Link>
+          </div>
+        ) : (
+          <SculpturalHeader
+            backHref="/libraries"
+            backLabel="Back to Directory"
+            rightSecondaryHref="/student/login"
+            rightSecondaryLabel="Student Login"
+            rightPrimaryHref={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+            rightPrimaryLabel="Join This Library"
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
+        <main className={`mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 ${isNativeApp ? "py-4 space-y-5" : "py-8 sm:py-10 space-y-8"}`}>
           {/* Editorial Title Block */}
           <section className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF]/90 backdrop-blur-xl p-6 sm:p-8 shadow-[0_20px_50px_-30px_rgba(23,26,35,0.14)] space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -604,6 +633,46 @@ export default function LibraryDetailPage() {
           </div>
         </main>
       </div>
+
+      {/* Native Mobile Sticky Airbnb/OYO Bottom Booking Bar */}
+      {isNativeApp && (
+        <div className="fixed bottom-0 inset-x-0 z-40 border-t border-[#E6EAF2] bg-white/95 backdrop-blur-2xl px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_-14px_rgba(17,24,39,0.18)]">
+          <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold text-[#111827] truncate">
+                {startingPrice !== null
+                  ? `₹${Math.round(startingPrice / 100).toLocaleString("en-IN")}/mo`
+                  : "Flexible Plans"}
+              </div>
+              <div className="text-[11px] font-semibold text-[#059669] truncate">
+                {totalAvailable > 0 ? `${totalAvailable} seats open now` : "Enquire for slot"}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {branches.some((b) => b.demoEnabled) &&
+                (() => {
+                  const demoB = branches.find((b) => b.demoEnabled)!;
+                  return (
+                    <Link
+                      href={`/libraries/${library.slug}/demo?branchId=${demoB.id}`}
+                      className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-bold text-[#111827] active:scale-95 transition"
+                    >
+                      {demoB.demoIsFree ? "Free Demo" : "Demo"}
+                    </Link>
+                  );
+                })()}
+              <Link
+                href={`/libraries/${library.slug}/join${primaryBranch ? `?branchId=${primaryBranch.id}` : ""}`}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#365CFF] px-4 py-2.5 text-xs font-bold text-white shadow-[0_8px_20px_-8px_rgba(54,92,255,0.6)] active:scale-95 transition"
+              >
+                Join &amp; Pick Seat
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Fullscreen Photo Tour Lightbox */}
       {galleryModalPhotos && (

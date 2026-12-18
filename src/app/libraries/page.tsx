@@ -21,6 +21,8 @@ import { formatOpeningHoursLabel, isBranch24x7, type OpeningHoursMap } from "@/l
 import { FacilityBadges } from "@/components/facilities/FacilityUI";
 import { SculpturalWhiteBackdrop } from "@/components/sculptural/SculpturalWhiteBackdrop";
 import { SculpturalHeader } from "@/components/sculptural/SculpturalHeader";
+import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface PublicLibraryCard {
   orgId: string;
@@ -66,6 +68,7 @@ const FALLBACK_GALLERY = [
 ];
 
 export default function DiscoverLibrariesPage() {
+  const isNativeApp = useIsNativeApp();
   const [libraries, setLibraries] = useState<PublicLibraryCard[]>([]);
   const [q, setQ] = useState("");
   const [pinCode, setPinCode] = useState("");
@@ -82,6 +85,9 @@ export default function DiscoverLibrariesPage() {
     const sp = new URLSearchParams(window.location.search);
     const initialQ = sp.get("q");
     if (initialQ) setQ(initialQ);
+    if (sp.get("open24x7") === "true") setOpen24x7Only(true);
+    if (sp.get("freeDemoOnly") === "true") setFreeDemoOnly(true);
+    if (sp.get("offersOnly") === "true") setOffersOnly(true);
   }, []);
 
   const fetchLibraries = useCallback(async () => {
@@ -154,20 +160,125 @@ export default function DiscoverLibrariesPage() {
         }).format(paise / 100);
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F7F7F5] text-[#171A23]">
-      <SculpturalWhiteBackdrop mode="rich" />
+    <div
+      className={`relative min-h-screen overflow-x-clip ${
+        isNativeApp
+          ? "bg-[#F5F7FB] text-[#111827] pb-[calc(88px+env(safe-area-inset-bottom))]"
+          : "bg-[#F7F7F5] text-[#171A23]"
+      }`}
+    >
+      {!isNativeApp && <SculpturalWhiteBackdrop mode="rich" />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <SculpturalHeader
-          subtitle="Find Libraries"
-          rightSecondaryHref="/student/login"
-          rightSecondaryLabel="Student Login"
-          rightPrimaryHref="/register"
-          rightPrimaryLabel="List Your Library"
-        />
+        {isNativeApp ? (
+          <header className="sticky top-0 z-30 border-b border-[#EAEDF4] bg-white/95 backdrop-blur-xl pt-[max(10px,env(safe-area-inset-top))] shadow-[0_6px_22px_-16px_rgba(17,24,39,0.12)]">
+            <div className="mx-auto max-w-lg px-4 pb-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h1 className="text-base font-extrabold tracking-tight text-[#111827]">
+                    Explore Libraries
+                  </h1>
+                  <p className="text-[11px] font-medium text-[#6B7280]">
+                    {loading ? "Finding study halls..." : `${libraries.length} spaces available`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleUseMyLocation}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                    coords
+                      ? "bg-[#365CFF] text-white"
+                      : "border border-[#E5E7EB] bg-[#F8FAFC] text-[#111827]"
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  {coords ? "GPS On" : "Near Me"}
+                </button>
+              </div>
 
-        {/* Sculptural Hero + Floating Search Surface */}
-        <section className="pt-8 pb-8 sm:pt-12 sm:pb-10">
+              <div className="flex items-center gap-2">
+                <div className="flex flex-1 items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 focus-within:border-[#365CFF] focus-within:bg-white">
+                  <Search className="h-4 w-4 shrink-0 text-[#365CFF]" />
+                  <input
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") fetchLibraries();
+                    }}
+                    placeholder="City, area, library name..."
+                    className="w-full bg-transparent text-[13px] font-medium text-[#111827] placeholder:text-[#9CA3AF] outline-none"
+                  />
+                </div>
+                <input
+                  value={pinCode}
+                  onChange={(e) => setPinCode(e.target.value)}
+                  maxLength={6}
+                  placeholder="PIN"
+                  className="w-20 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-center text-[13px] font-medium text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:border-[#365CFF]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setOpen24x7Only((v) => !v)}
+                  className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                    open24x7Only ? "bg-[#365CFF] text-white" : "bg-[#F1F5F9] text-[#4B5563]"
+                  }`}
+                >
+                  <Clock className="h-3 w-3" /> 24×7 Open
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFreeDemoOnly((v) => !v)}
+                  className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                    freeDemoOnly ? "bg-[#7551E8] text-white" : "bg-[#F1F5F9] text-[#4B5563]"
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" /> Free Demo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOffersOnly((v) => !v)}
+                  className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                    offersOnly ? "bg-[#059669] text-white" : "bg-[#F1F5F9] text-[#4B5563]"
+                  }`}
+                >
+                  <Tag className="h-3 w-3" /> Offers
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMaxPriceRupees(maxPriceRupees === "1000" ? "" : "1000")}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                    maxPriceRupees === "1000" ? "bg-[#111827] text-white" : "bg-[#F1F5F9] text-[#4B5563]"
+                  }`}
+                >
+                  Under ₹1,000
+                </button>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#FEF2F2] px-3 py-1.5 text-[11px] font-bold text-[#991B1B]"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Reset
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+        ) : (
+          <>
+            <SculpturalHeader
+              subtitle="Find Libraries"
+              rightSecondaryHref="/student/login"
+              rightSecondaryLabel="Student Login"
+              rightPrimaryHref="/register"
+              rightPrimaryLabel="List Your Library"
+            />
+
+            {/* Sculptural Hero + Floating Search Surface */}
+            <section className="pt-8 pb-8 sm:pt-12 sm:pb-10">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="rounded-[2rem] border border-[#E5E5E2] bg-[#FFFFFF]/88 backdrop-blur-xl p-5 sm:p-8 lg:p-10 shadow-[0_24px_60px_-32px_rgba(23,26,35,0.14)]">
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
@@ -373,9 +484,15 @@ export default function DiscoverLibrariesPage() {
             </div>
           </div>
         </section>
+          </>
+        )}
 
         {/* Main Listings Grid */}
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8 pb-16">
+        <main
+          className={`mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8 ${
+            isNativeApp ? "pt-4 pb-6" : "pb-16"
+          }`}
+        >
           {fetchError && (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F18B82] bg-[#FFFFFF] p-4 text-sm text-[#171A23] shadow-xs">
               <div className="flex items-center gap-2.5">
@@ -658,6 +775,7 @@ export default function DiscoverLibrariesPage() {
           )}
         </main>
       </div>
+      <MobileBottomTabBar />
     </div>
   );
 }

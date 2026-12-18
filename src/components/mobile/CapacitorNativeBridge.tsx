@@ -1,26 +1,45 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { setNativeAppCookie } from "@/lib/mobile-app-mode";
 
 /**
  * Enhances ChapterAtoZ when running inside Capacitor Android / iOS native containers:
+ * - Marks native app mode cookie & root attribute so app-only UI renders instead of marketing web.
+ * - Redirects marketing root `/` to `/m` on first cold launch if needed.
  * - Intercepts Android hardware back button to navigate history cleanly before exiting.
  * - Routes Universal Links, Android App Links, and custom scheme deep links inside Next.js.
  * - Styles native StatusBar & dismisses SplashScreen cleanly.
- * No-ops completely in regular web browsers.
  */
 export function CapacitorNativeBridge() {
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     let cleanupBack: (() => void) | undefined;
     let cleanupDeepLink: (() => void) | undefined;
 
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("app") === "1" || navigator.userAgent.includes("ChapterAtoZApp")) {
+      setNativeAppCookie(true);
+      window.dispatchEvent(new Event("chapteratoz:native-app-ready"));
+    } else if (sp.get("web") === "1") {
+      setNativeAppCookie(false);
+      window.dispatchEvent(new Event("chapteratoz:native-app-ready"));
+    }
+
     (async () => {
       try {
         const { Capacitor } = await import("@capacitor/core");
         if (!Capacitor.isNativePlatform()) return;
+
+        setNativeAppCookie(true);
+        window.dispatchEvent(new Event("chapteratoz:native-app-ready"));
+
+        if (pathname === "/" && sp.get("web") !== "1") {
+          router.replace("/m");
+        }
 
         const [{ App }, { StatusBar, Style }, { SplashScreen }] = await Promise.all([
           import("@capacitor/app"),
@@ -30,13 +49,19 @@ export function CapacitorNativeBridge() {
 
         await StatusBar.setStyle({ style: Style.Light }).catch(() => undefined);
         if (Capacitor.getPlatform() === "android") {
-          await StatusBar.setBackgroundColor({ color: "#F7F7F5" }).catch(() => undefined);
+          await StatusBar.setBackgroundColor({ color: "#F7F8FA" }).catch(() => undefined);
         }
         await SplashScreen.hide().catch(() => undefined);
 
         const backListener = await App.addListener("backButton", ({ canGoBack }) => {
-          if (canGoBack && window.history.length > 1) {
+          const isRootTab =
+            window.location.pathname === "/m" ||
+            window.location.pathname === "/" ||
+            window.location.pathname === "/libraries";
+          if (!isRootTab && canGoBack && window.history.length > 1) {
             window.history.back();
+          } else if (!isRootTab) {
+            router.replace("/m");
           } else {
             App.exitApp();
           }
@@ -52,7 +77,6 @@ export function CapacitorNativeBridge() {
             if (parsed.protocol === "http:" || parsed.protocol === "https:") {
               targetPath = `${parsed.pathname}${parsed.search}${parsed.hash}`;
             } else {
-              // Custom scheme e.g. in.chapteratoz.app://libraries/my-slug
               const hostPart = parsed.host ? `/${parsed.host}` : "";
               targetPath = `${hostPart}${parsed.pathname}${parsed.search}${parsed.hash}`;
             }
@@ -75,7 +99,7 @@ export function CapacitorNativeBridge() {
       cleanupBack?.();
       cleanupDeepLink?.();
     };
-  }, [router]);
+  }, [pathname, router]);
 
   return null;
 }

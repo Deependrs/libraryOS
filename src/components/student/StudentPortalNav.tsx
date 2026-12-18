@@ -19,6 +19,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { useIsNativeApp } from "@/lib/mobile-app-mode";
 
 interface StudentPortalNavProps {
   activePath: "/student" | "/student/timer" | "/student/games/water-ring-toss";
@@ -99,6 +100,7 @@ export function StudentPortalNav({
   studentCode,
 }: StudentPortalNavProps) {
   const router = useRouter();
+  const isNativeApp = useIsNativeApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
@@ -114,11 +116,17 @@ export function StudentPortalNav({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-white/85 bg-[#FFFFFF]/78 backdrop-blur-xl">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-3 pb-2.5 space-y-2.5">
+      <header
+        className={`sticky top-0 z-30 border-b ${
+          isNativeApp
+            ? "border-[#EAEDF4] bg-white/95 backdrop-blur-xl pt-[max(10px,env(safe-area-inset-top))]"
+            : "border-white/85 bg-[#FFFFFF]/78 backdrop-blur-xl pt-3"
+        }`}
+      >
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 pb-2.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-              <Link href="/student" className="shrink-0">
+              <Link href={isNativeApp ? "/m" : "/student"} className="shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/brand/chapteratoz/icon-only.svg"
