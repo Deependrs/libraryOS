@@ -19,7 +19,7 @@ This guide documents how **ChapterAtoZ** (`in.chapteratoz.app`) is built, signed
 
 ## 2. Windows PC Prerequisites
 
-1. **Node.js 22+** (`npm install` already completed).
+1. **Node.js 24+** (`@capacitor/cli@9.2.0` requires Node.js `>=24.0.0`).
 2. **Java 21 (Eclipse Temurin / OpenJDK 21)** with `keytool` in `PATH`.
 3. **Android SDK** (`%LOCALAPPDATA%\Android\Sdk` with Android Platform 37 / Build-Tools 36.0.0 — already detected; npm scripts in `package.json` auto-detect `%LOCALAPPDATA%\Android\Sdk` even if `ANDROID_HOME` is not globally set).
 
