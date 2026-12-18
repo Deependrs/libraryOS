@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Banknote, CreditCard, Download, IndianRupee, Lock } from "lucide-react";
+import { openRazorpayCheckout } from "@/lib/razorpay-client";
 
 interface MembershipRow {
   id: string;
@@ -120,40 +121,19 @@ export function StudentMonthlyBillingCard({
       if (!j.success) throw new Error(j.error?.message || "Could not create online payment order");
 
       if (payProvider === "RAZORPAY") {
-        const win = window as unknown as {
-          Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
-        };
-        if (!win.Razorpay) {
-          await new Promise<void>((resolve, reject) => {
-            const s = document.createElement("script");
-            s.src = "https://checkout.razorpay.com/v1/checkout.js";
-            s.onload = () => resolve();
-            s.onerror = () => reject(new Error("Failed to load Razorpay checkout SDK"));
-            document.body.appendChild(s);
-          });
-        }
-        const Rzp = (
-          window as unknown as {
-            Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
-          }
-        ).Razorpay;
-        const rzp = new Rzp({
-          key: j.data.keyId,
-          amount: j.data.amountPaise,
-          currency: "INR",
+        await openRazorpayCheckout({
+          keyId: j.data.keyId,
+          orderId: j.data.gatewayOrderId,
+          amountPaise: j.data.amountPaise,
+          currency: j.data.currency || "INR",
           name: libraryName || "ChapterAtoZ Libraries",
           description: `${primaryMembership.planNameSnapshot} (Manual Monthly Payment)`,
-          order_id: j.data.gatewayOrderId,
           prefill: {
             name: j.data.studentName,
             email: j.data.studentEmail || undefined,
             contact: j.data.studentMobile,
           },
-          handler: async (resp: {
-            razorpay_order_id: string;
-            razorpay_payment_id: string;
-            razorpay_signature: string;
-          }) => {
+          onSuccess: async (resp) => {
             const vRes = await fetch("/api/student/payments/verify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -172,9 +152,18 @@ export function StudentMonthlyBillingCard({
               setShowPayPanel(false);
               onUpdated();
             }
+            setPayBusy(false);
+          },
+          onDismiss: () => {
+            onError("Payment checkout dismissed before completion.");
+            setPayBusy(false);
+          },
+          onFailure: (msg) => {
+            onError(msg);
+            setPayBusy(false);
           },
         });
-        rzp.open();
+        return;
       } else if (j.data.paymentSessionId) {
         const cfWin = window as unknown as {
           Cashfree?: (opts: { mode: "sandbox" | "production" }) => {

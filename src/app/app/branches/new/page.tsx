@@ -23,6 +23,7 @@ import { compressImageFileForUpload } from "@/lib/client-image";
 import { type FacilityCode } from "@/lib/facilities";
 import { FacilitySelector } from "@/components/facilities/FacilityUI";
 import { LivingLibrary3DBackground } from "@/components/owner/LivingLibrary3DBackground";
+import { openRazorpayCheckout } from "@/lib/razorpay-client";
 
 interface DraftPhoto {
   category: "EXTERIOR" | "READING_HALL" | "STUDY_ROOM" | "LUNCH_SPACE" | "OTHER";
@@ -196,47 +197,30 @@ export default function RegisterLibraryBranchPage() {
     setLoading(true);
     try {
       if (checkout.razorpayConfigured && checkout.gatewayOrderId && checkout.razorpayKeyId) {
-        const win = window as unknown as {
-          Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
-        };
-        if (!win.Razorpay) {
-          await new Promise<void>((resolve, reject) => {
-            const script = document.createElement("script");
-            script.src = "https://checkout.razorpay.com/v1/checkout.js";
-            script.onload = () => resolve();
-            script.onerror = () => reject(new Error("Could not load Razorpay checkout"));
-            document.body.appendChild(script);
-          });
-        }
-        const rzp = new win.Razorpay!({
-          key: checkout.razorpayKeyId,
-          order_id: checkout.gatewayOrderId,
-          amount: checkout.amountPaise,
+        await openRazorpayCheckout({
+          keyId: checkout.razorpayKeyId,
+          orderId: checkout.gatewayOrderId,
+          amountPaise: checkout.amountPaise,
           currency: "INR",
           name: orgName || "ChapterAtoZ Libraries",
           description: `Register Branch: ${branchName} (${branchCode.toUpperCase()})`,
-          handler: async (resp: {
-            razorpay_order_id: string;
-            razorpay_payment_id: string;
-            razorpay_signature: string;
-          }) => {
-            try {
-              await finalizeBranchCreation({
-                provider: "RAZORPAY",
-                gatewayOrderId: resp.razorpay_order_id,
-                gatewayPaymentId: resp.razorpay_payment_id,
-                gatewaySignature: resp.razorpay_signature,
-              });
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Payment verification failed");
-              setLoading(false);
-            }
+          onSuccess: async (resp) => {
+            await finalizeBranchCreation({
+              provider: "RAZORPAY",
+              gatewayOrderId: resp.razorpay_order_id,
+              gatewayPaymentId: resp.razorpay_payment_id,
+              gatewaySignature: resp.razorpay_signature,
+            });
           },
-          modal: {
-            ondismiss: () => setLoading(false),
+          onDismiss: () => {
+            setError("Payment checkout was cancelled before completion.");
+            setLoading(false);
+          },
+          onFailure: (msg) => {
+            setError(msg);
+            setLoading(false);
           },
         });
-        rzp.open();
         return;
       }
 

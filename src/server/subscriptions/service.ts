@@ -18,6 +18,7 @@ import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/api-response";
 import { currentMonthPeriodKey, getOrgEntitlements } from "@/server/entitlements/engine";
 import { syncWalletOnSubscriptionChange } from "@/server/whatsapp/wallet";
+import { createRazorpayOrder } from "@/server/finance/gateways";
 
 export function computeTrialFingerprints(params: {
   mobileE164: string;
@@ -204,33 +205,18 @@ export async function initiatePlanCheckout(params: {
   let checkoutProof: string | null = null;
 
   if (razorpayConfigured) {
-    const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
-    const res = await fetch("https://api.razorpay.com/v1/orders", {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json",
+    const order = await createRazorpayOrder({
+      amountPaise: totalPaise,
+      receiptRef: `sub_${params.organizationId.slice(0, 8)}_${Date.now()}`,
+      notes: {
+        organization_id: params.organizationId,
+        plan_code: params.planCode,
+        plan_id: plan.id,
+        billing_cycle: params.billingCycle,
+        purpose: "SUBSCRIPTION_UPGRADE",
       },
-      signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({
-        amount: totalPaise,
-        currency: "INR",
-        receipt: `sub_${params.organizationId.slice(0, 8)}_${Date.now()}`,
-        notes: {
-          organization_id: params.organizationId,
-          plan_code: params.planCode,
-          plan_id: plan.id,
-          billing_cycle: params.billingCycle,
-          purpose: "SUBSCRIPTION_UPGRADE",
-        },
-      }),
     });
-    if (!res.ok) {
-      const txt = await res.text();
-      throw new AppError("INTERNAL_ERROR", `Razorpay order creation failed: ${txt}`, 502);
-    }
-    const orderData = (await res.json()) as { id: string };
-    razorpayOrderId = orderData.id;
+    razorpayOrderId = order.id;
   } else {
     const exp = Date.now() + 20 * 60 * 1000;
     checkoutToken = `SUBCHK-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;

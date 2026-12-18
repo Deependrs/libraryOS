@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import Razorpay from "razorpay";
 import { timingSafeEqualHex } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/api-response";
@@ -13,48 +14,70 @@ export function isGatewayConfigured(provider: PaymentGatewayProvider): boolean {
   return Boolean(env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY);
 }
 
-export async function createRazorpayOrder(params: {
-  amountPaise: number;
-  receiptRef: string;
-  notes: Record<string, string>;
-}): Promise<{ id: string; keyId: string; amount: number; currency: string }> {
+function getRazorpayClient(): { client: Razorpay; keyId: string } {
   const env = getEnv();
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
     throw new AppError(
-      "GATEWAY_UNCONFIGURED",
+      "UNAUTHORIZED",
       "Razorpay credentials (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) are not configured on the server.",
-      503
+      401
+    );
+  }
+  const client = new Razorpay({
+    key_id: env.RAZORPAY_KEY_ID,
+    key_secret: env.RAZORPAY_KEY_SECRET,
+  });
+  return { client, keyId: env.RAZORPAY_KEY_ID };
+}
+
+function mapRazorpaySdkError(err: unknown, fallbackMessage: string): AppError {
+  const e = err as {
+    statusCode?: number;
+    error?: { code?: string; description?: string };
+    message?: string;
+  };
+  const statusCode = Number(e?.statusCode ?? 500);
+  const desc = e?.error?.description || e?.message || fallbackMessage;
+  if (statusCode === 401 || /auth/i.test(desc)) {
+    return new AppError("UNAUTHORIZED", `Razorpay authentication failed: ${desc}`, 401);
+  }
+  return new AppError("GATEWAY_ERROR", `${fallbackMessage}: ${desc}`, 500);
+}
+
+export async function createRazorpayOrder(params: {
+  amountPaise: number;
+  currency?: string;
+  receiptRef: string;
+  notes?: Record<string, string>;
+}): Promise<{ id: string; keyId: string; amount: number; currency: string }> {
+  if (!Number.isInteger(params.amountPaise) || params.amountPaise < 100) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Minimum Razorpay order amount is 100 paise (INR 1.00).",
+      400
     );
   }
 
-  const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
-  const res = await fetch("https://api.razorpay.com/v1/orders", {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${auth}`,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(10000),
-    body: JSON.stringify({
+  const { client, keyId } = getRazorpayClient();
+  const currency = (params.currency || "INR").toUpperCase();
+
+  try {
+    const order = await client.orders.create({
       amount: params.amountPaise,
-      currency: "INR",
+      currency,
       receipt: params.receiptRef.slice(0, 40),
-      notes: params.notes,
-    }),
-  });
+      ...(params.notes ? { notes: params.notes } : {}),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new AppError("GATEWAY_ERROR", `Razorpay order creation failed: ${errText}`, 502);
+    return {
+      id: order.id,
+      keyId,
+      amount: Number(order.amount ?? params.amountPaise),
+      currency: order.currency || currency,
+    };
+  } catch (err) {
+    throw mapRazorpaySdkError(err, "Razorpay order creation failed");
   }
-
-  const json = (await res.json()) as { id: string; amount: number; currency: string };
-  return {
-    id: json.id,
-    keyId: env.RAZORPAY_KEY_ID,
-    amount: json.amount,
-    currency: json.currency || "INR",
-  };
 }
 
 export async function fetchRazorpayPayment(paymentId: string): Promise<{
@@ -65,38 +88,27 @@ export async function fetchRazorpayPayment(paymentId: string): Promise<{
   status: string;
   notes: Record<string, string>;
 }> {
-  const env = getEnv();
-  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
-    throw new AppError(
-      "GATEWAY_UNCONFIGURED",
-      "Razorpay credentials (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) are not configured on the server.",
-      503
-    );
+  const { client } = getRazorpayClient();
+
+  try {
+    const payment = await client.payments.fetch(paymentId);
+    const notesObj: Record<string, string> = {};
+    if (payment.notes && typeof payment.notes === "object" && !Array.isArray(payment.notes)) {
+      for (const [k, v] of Object.entries(payment.notes)) {
+        if (v !== undefined && v !== null) notesObj[k] = String(v);
+      }
+    }
+    return {
+      id: payment.id,
+      orderId: payment.order_id ?? null,
+      amountPaise: Number(payment.amount ?? 0),
+      currency: payment.currency || "INR",
+      status: payment.status,
+      notes: notesObj,
+    };
+  } catch (err) {
+    throw mapRazorpaySdkError(err, "Unable to verify payment with Razorpay API");
   }
-  const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
-  const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
-    headers: { Authorization: `Basic ${auth}` },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) {
-    throw new AppError("GATEWAY_ERROR", "Unable to verify payment with Razorpay API", 502);
-  }
-  const json = (await res.json()) as {
-    id: string;
-    order_id?: string | null;
-    amount: number;
-    currency: string;
-    status: string;
-    notes?: Record<string, string>;
-  };
-  return {
-    id: json.id,
-    orderId: json.order_id ?? null,
-    amountPaise: Number(json.amount ?? 0),
-    currency: json.currency || "INR",
-    status: json.status,
-    notes: json.notes ?? {},
-  };
 }
 
 export function verifyRazorpayPaymentSignature(params: {

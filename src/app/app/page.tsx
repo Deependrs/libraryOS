@@ -46,6 +46,7 @@ import {
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { buildDueWhatsappLink } from "@/lib/whatsapp-link";
+import { openRazorpayCheckout } from "@/lib/razorpay-client";
 import { EnquiriesPanel, type EnquiryItem } from "@/components/admin/EnquiriesPanel";
 import { CashCollectionPanel } from "@/components/admin/CashCollectionPanel";
 import {
@@ -876,50 +877,26 @@ export default function LibraryOwnerDashboardPage() {
       };
 
       if (checkout.razorpayConfigured && checkout.razorpayOrderId && checkout.razorpayKeyId) {
-        const win = window as unknown as {
-          Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
-        };
-        if (!win.Razorpay) {
-          await new Promise<void>((resolve, reject) => {
-            const script = document.createElement("script");
-            script.src = "https://checkout.razorpay.com/v1/checkout.js";
-            script.onload = () => resolve();
-            script.onerror = () => reject(new Error("Could not load Razorpay SDK"));
-            document.body.appendChild(script);
-          });
-        }
         await new Promise<void>((resolve, reject) => {
-          const RazorpayCtor = win.Razorpay;
-          if (!RazorpayCtor) return reject(new Error("Razorpay unavailable"));
-          const rzp = new RazorpayCtor({
-            key: checkout.razorpayKeyId,
-            amount: checkout.totalPaise,
+          openRazorpayCheckout({
+            keyId: checkout.razorpayKeyId,
+            orderId: checkout.razorpayOrderId!,
+            amountPaise: checkout.totalPaise,
             currency: "INR",
             name: orgCtx?.organization.name || "ChapterAtoZ Libraries",
             description: `${checkout.plan.displayName} Subscription (${billingCycleInput})`,
-            order_id: checkout.razorpayOrderId,
-            handler: async (resp: {
-              razorpay_order_id: string;
-              razorpay_payment_id: string;
-              razorpay_signature: string;
-            }) => {
-              try {
-                await verifyUpgrade({
-                  mode: "RAZORPAY",
-                  gatewayOrderId: resp.razorpay_order_id,
-                  gatewayPaymentId: resp.razorpay_payment_id,
-                  gatewaySignature: resp.razorpay_signature,
-                });
-                resolve();
-              } catch (err) {
-                reject(err);
-              }
+            onSuccess: async (resp) => {
+              await verifyUpgrade({
+                mode: "RAZORPAY",
+                gatewayOrderId: resp.razorpay_order_id,
+                gatewayPaymentId: resp.razorpay_payment_id,
+                gatewaySignature: resp.razorpay_signature,
+              });
+              resolve();
             },
-            modal: {
-              ondismiss: () => reject(new Error("Upgrade checkout cancelled")),
-            },
-          });
-          rzp.open();
+            onDismiss: () => reject(new Error("Upgrade checkout cancelled")),
+            onFailure: (msg) => reject(new Error(msg)),
+          }).catch(reject);
         });
       } else {
         await verifyUpgrade({
