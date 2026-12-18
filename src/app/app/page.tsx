@@ -2572,15 +2572,12 @@ export default function LibraryOwnerDashboardPage() {
                         <span className="h-2 w-2 rounded-full bg-[#C9EA45]" />
                         {activeBranchObj ? `${activeBranchObj.name} (${activeBranchObj.code})` : orgCtx?.organization.name}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9EA45]/70 bg-[#C9EA45]/22 px-3 py-1 text-[11px] font-bold text-[#171A23]">
-                        Phone Scroll Command Flow
-                      </span>
                     </div>
                     <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#171A23]">
                       Your Library, All in One Place.
                     </h2>
                     <p className="text-xs sm:text-sm text-[#646A75] max-w-2xl leading-relaxed">
-                      Scroll naturally to inspect Morning, Evening &amp; Night slots, urgent calls, cash approvals, student enquiries, seat map, and admissions without switching screens.
+                      Daily slot occupancy, pending collections, student enquiries, seat allocation, and admissions for your selected branch.
                     </p>
                   </div>
                   <div className="hidden lg:block lg:col-span-3">
@@ -2785,10 +2782,10 @@ export default function LibraryOwnerDashboardPage() {
                   <div className="lw-data-panel p-5 sm:p-6 space-y-3">
                     <div>
                       <h3 className="font-heading text-sm font-extrabold text-[#171A23]">
-                        Occasional Setup, Marketing &amp; Admin Tools
+                        Setup, Marketing &amp; Admin Tools
                       </h3>
                       <p className="text-xs text-[#646A75]">
-                        Secondary tools kept neatly at the bottom so your daily phone view stays clutter-free.
+                        Branch configuration, promotional offers, reports, and team permissions.
                       </p>
                     </div>
                     <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-4">
