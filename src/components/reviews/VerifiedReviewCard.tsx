@@ -7,31 +7,42 @@ export function VerifiedReviewCard({
   role,
   contextLabel,
   theme = "light",
+  onSubmitted,
 }: {
   role: "STUDENT" | "OWNER";
   contextLabel: string;
   theme?: "light" | "pearl" | "dark" | "sculptural";
+  onSubmitted?: () => void;
 }) {
   const isPearl = theme === "pearl" || theme === "dark";
   const isSculptural = theme === "sculptural";
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
+  const [checkedExisting, setCheckedExisting] = useState(false);
   const [hasExisting, setHasExisting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     fetch(`/api/reviews?role=${role}`)
       .then((r) => r.json())
       .then((j) => {
+        if (!active) return;
         if (j.success && j.data.existingReview) {
           setRating(Number(j.data.existingReview.rating || 5));
           setComment(String(j.data.existingReview.comment || ""));
           setHasExisting(true);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setCheckedExisting(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [role]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -55,11 +66,16 @@ export function VerifiedReviewCard({
       }
       setHasExisting(true);
       setStatusMsg("Your verified review has been published.");
+      onSubmitted?.();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to save review");
     } finally {
       setSaving(false);
     }
+  }
+
+  if (!checkedExisting || hasExisting) {
+    return null;
   }
 
   return (

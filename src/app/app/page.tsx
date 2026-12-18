@@ -322,12 +322,6 @@ export default function LibraryOwnerDashboardPage() {
   const [selectedSlotFilter, setSelectedSlotFilter] = useState<
     "MORNING" | "EVENING" | "NIGHT" | "FULL_TIME" | "HALF_TIME" | null
   >(null);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importPreview, setImportPreview] = useState<{
-    validCount: number;
-    invalidCount: number;
-    errors: Array<{ rowIndex: number; fullName: string; reason: string }>;
-  } | null>(null);
   const [offersList, setOffersList] = useState<Array<{
     id: string;
     title: string;
@@ -724,26 +718,6 @@ export default function LibraryOwnerDashboardPage() {
       await refreshStaffList();
     } finally {
       setDeletingStaffId(null);
-    }
-  }
-
-  async function handleBulkImport(mode: "preview" | "commit") {
-    if (!importFile) return;
-    setErrorMsg(null);
-    const fd = new FormData();
-    fd.append("branchId", selectedBranchId);
-    fd.append("mode", mode);
-    fd.append("file", importFile);
-    const res = await fetch("/api/students/import", { method: "POST", body: fd });
-    const j = await res.json();
-    if (!j.success) return setErrorMsg(j.error?.message);
-    if (mode === "preview") {
-      setImportPreview(j.data);
-    } else {
-      setImportPreview(null);
-      setImportFile(null);
-      setNotice(`Imported ${j.data.importedCount} existing students.`);
-      loadBranchData(selectedBranchId);
     }
   }
 
@@ -1771,47 +1745,6 @@ export default function LibraryOwnerDashboardPage() {
             </tbody>
           </table>
         </div>
-
-        {/* Occasional Bulk CSV/XLSX Import collapsed cleanly under Students */}
-        <details className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] px-4 py-3 text-xs">
-          <summary className="cursor-pointer font-bold text-[#171A23]">
-            One-Time Bulk Import Existing Students (CSV/XLSX)
-          </summary>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input
-              type="file"
-              accept=".csv,.xlsx"
-              onChange={(e) => {
-                setImportFile(e.target.files?.[0] ?? null);
-                setImportPreview(null);
-              }}
-              className="text-xs"
-            />
-            <button
-              type="button"
-              disabled={!importFile}
-              onClick={() => handleBulkImport("preview")}
-              className="rounded-full border border-[#E5E5E2] bg-white px-3 py-1.5 font-semibold disabled:opacity-50"
-            >
-              Preview
-            </button>
-            {importPreview && importPreview.validCount > 0 && (
-              <button
-                type="button"
-                onClick={() => handleBulkImport("commit")}
-                className="rounded-full bg-[#365CFF] px-3 py-1.5 font-semibold text-white"
-              >
-                Import {importPreview.validCount} Valid
-              </button>
-            )}
-            {importPreview && (
-              <span className="text-[#646A75]">
-                Valid: <strong>{importPreview.validCount}</strong> • Errors:{" "}
-                <strong>{importPreview.invalidCount}</strong>
-              </span>
-            )}
-          </div>
-        </details>
       </div>
 
       {selectedStudentProfile && (

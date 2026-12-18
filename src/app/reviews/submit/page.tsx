@@ -16,6 +16,7 @@ function ReviewSubmitInner() {
   );
   const [checking, setChecking] = useState(true);
   const [eligible, setEligible] = useState(false);
+  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
 
   useEffect(() => {
     if (rawRole === "STUDENT" || rawRole === "OWNER") {
@@ -30,11 +31,16 @@ function ReviewSubmitInner() {
       .then((j) => {
         if (j?.success && j.data?.eligible && j.data?.reviewerType === role) {
           setEligible(true);
+          setAlreadySubmitted(Boolean(j.data?.existingReview));
         } else {
           setEligible(false);
+          setAlreadySubmitted(false);
         }
       })
-      .catch(() => setEligible(false))
+      .catch(() => {
+        setEligible(false);
+        setAlreadySubmitted(false);
+      })
       .finally(() => setChecking(false));
   }, [role]);
 
@@ -90,11 +96,32 @@ function ReviewSubmitInner() {
         <div className="rounded-[2rem] border border-white/90 bg-white/80 backdrop-blur-xl p-8 text-center text-xs font-semibold text-[#646A75]">
           Verifying your session eligibility...
         </div>
+      ) : alreadySubmitted ? (
+        <div className="rounded-[2rem] border border-[#E5E5E2] bg-white p-7 sm:p-8 text-center space-y-4 shadow-[0_18px_40px_-24px_rgba(32,43,80,0.12)]">
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-extrabold text-[#171A23]">
+              Thank You — Your Verified Review Is Published
+            </h2>
+            <p className="text-xs sm:text-sm text-[#646A75] max-w-md mx-auto">
+              You have already submitted your review for this account.
+            </p>
+          </div>
+          <div>
+            <Link
+              href={role === "STUDENT" ? "/student" : "/app"}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#365CFF] px-6 text-xs font-bold text-white hover:bg-[#2a4de0] transition"
+            >
+              Return to Dashboard
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
       ) : eligible ? (
         <VerifiedReviewCard
           role={role}
           contextLabel={role === "STUDENT" ? "Your Joined Study Library" : "Your Library Workspace"}
           theme="sculptural"
+          onSubmitted={() => setAlreadySubmitted(true)}
         />
       ) : (
         <div className="rounded-[2rem] border border-[#E5E5E2] bg-white p-7 sm:p-8 text-center space-y-5 shadow-[0_18px_40px_-24px_rgba(32,43,80,0.12)]">
