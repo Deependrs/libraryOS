@@ -55,7 +55,7 @@ jobs:
           cache: "npm"
 
       - name: Install Node Dependencies
-        run: npm ci
+        run: npm ci || npm install --no-audit --no-fund
 
       - name: Verify Next.js TypeScript & Production Build Compatibility
         env:
