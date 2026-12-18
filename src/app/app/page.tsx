@@ -319,12 +319,6 @@ export default function LibraryOwnerDashboardPage() {
   const [availablePlans, setAvailablePlans] = useState<SubscriptionPlanOption[]>([]);
   const [billingCycleInput, setBillingCycleInput] = useState<"MONTHLY" | "ANNUAL">("MONTHLY");
   const [upgradingPlanCode, setUpgradingPlanCode] = useState<string | null>(null);
-  const [membershipPlansList, setMembershipPlansList] = useState<Array<{ id: string; name: string; feePaise: number }>>([]);
-  const [newPlanName, setNewPlanName] = useState("");
-  const [newPlanFeeRupees, setNewPlanFeeRupees] = useState("1000");
-  const [assignMemStudentId, setAssignMemStudentId] = useState("");
-  const [assignMemPlanId, setAssignMemPlanId] = useState("");
-  const [showFeePlanControls, setShowFeePlanControls] = useState(false);
   const [selectedSlotFilter, setSelectedSlotFilter] = useState<
     "MORNING" | "EVENING" | "NIGHT" | "FULL_TIME" | "HALF_TIME" | null
   >(null);
@@ -355,6 +349,7 @@ export default function LibraryOwnerDashboardPage() {
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
   );
   const [broadcastSendWa, setBroadcastSendWa] = useState(false);
+  const [deletingOfferId, setDeletingOfferId] = useState<string | null>(null);
   const [overdueFollowups, setOverdueFollowups] = useState<OverdueMemberRow[]>([]);
   const [pendingEnquiryForAdmission, setPendingEnquiryForAdmission] = useState<EnquiryItem | null>(null);
   const [preDueOffsetsStr, setPreDueOffsetsStr] = useState("3, 0");
@@ -445,21 +440,19 @@ export default function LibraryOwnerDashboardPage() {
 
   const loadBranchData = useCallback(async (branchId: string) => {
     if (!branchId) return;
-    const [repRes, stuRes, memRes, planRes, payRes, finRes, seatRes, extRes] = await Promise.all([
+    const [repRes, stuRes, memRes, payRes, finRes, seatRes, extRes] = await Promise.all([
       fetch(`/api/reports/branch?branchId=${branchId}`),
       fetch(`/api/students?branchId=${branchId}&q=${encodeURIComponent(studentQuery)}`),
       fetch(`/api/memberships?branchId=${branchId}`),
-      fetch(`/api/membership-plans?branchId=${branchId}`),
       fetch(`/api/payments?branchId=${branchId}`),
       fetch(`/api/finance/dashboard?branchId=${branchId}`),
       fetch(`/api/seats?branchId=${branchId}`),
       fetch(`/api/extension-requests?branchId=${branchId}`),
     ]);
-    const [repJ, stuJ, memJ, planJ, payJ, finJ, seatJ, extJ] = await Promise.all([
+    const [repJ, stuJ, memJ, payJ, finJ, seatJ, extJ] = await Promise.all([
       repRes.json(),
       stuRes.json(),
       memRes.json(),
-      planRes.json(),
       payRes.json(),
       finRes.json(),
       seatRes.json(),
@@ -469,7 +462,6 @@ export default function LibraryOwnerDashboardPage() {
     if (stuJ.success) setStudentsList(stuJ.data.students);
     if (finJ.success) setOverdueFollowups(finJ.data.overdueMemberships ?? []);
     if (memJ.success) setMembershipsList(memJ.data.memberships);
-    if (planJ.success) setMembershipPlansList(planJ.data.membershipPlans ?? []);
     if (payJ.success) setPaymentsList(payJ.data.payments);
     if (seatJ.success) {
       setSeatMapData({ seats: seatJ.data.seats ?? [], summary: seatJ.data.summary });
@@ -484,7 +476,6 @@ export default function LibraryOwnerDashboardPage() {
     if (t) {
       if (t === "memberships") {
         setTab("students");
-        setShowFeePlanControls(true);
       } else {
         setTab(t);
       }
@@ -533,10 +524,6 @@ export default function LibraryOwnerDashboardPage() {
       fetch(`/api/extension-requests?branchId=${selectedBranchId}`)
         .then((r) => r.json())
         .then((j) => j.success && setExtRequests(j.data.requests));
-    } else if (tab === "students" && selectedBranchId) {
-      fetch(`/api/membership-plans?branchId=${selectedBranchId}`)
-        .then((r) => r.json())
-        .then((j) => j.success && setMembershipPlansList(j.data.membershipPlans));
     } else if (tab === "billing") {
       fetch("/api/subscriptions/current")
         .then((r) => r.json())
@@ -595,51 +582,21 @@ export default function LibraryOwnerDashboardPage() {
     );
   }
 
-  async function handleCreateMembershipPlan(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleDeleteOffer(offerId: string, title: string) {
+    if (!window.confirm(`Remove offer "${title}"? Students will no longer see this offer.`)) {
+      return;
+    }
     setErrorMsg(null);
-    const res = await fetch("/api/membership-plans", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        branchId: selectedBranchId,
-        name: newPlanName,
-        durationType: "MONTHLY",
-        feePaise: Math.round(Number(newPlanFeeRupees) * 100),
-      }),
-    });
-    const j = await res.json();
-    if (!j.success) return setErrorMsg(j.error?.message);
-    setNewPlanName("");
-    setNotice("Membership plan created.");
-    fetch(`/api/membership-plans?branchId=${selectedBranchId}`)
-      .then((r) => r.json())
-      .then((pJ) => pJ.success && setMembershipPlansList(pJ.data.membershipPlans));
-  }
-
-  async function handleAssignMembership(e: React.FormEvent) {
-    e.preventDefault();
-    setErrorMsg(null);
-    const res = await fetch("/api/memberships", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        branchId: selectedBranchId,
-        studentId: assignMemStudentId,
-        membershipPlanId: assignMemPlanId,
-        startDate: new Date().toISOString().slice(0, 10),
-        ...(pendingEnquiryForAdmission ? { enquiryId: pendingEnquiryForAdmission.id } : {}),
-      }),
-    });
-    const j = await res.json();
-    if (!j.success) return setErrorMsg(j.error?.message);
-    setNotice(
-      pendingEnquiryForAdmission
-        ? "Membership activated and enquiry marked as JOINED."
-        : "Membership assigned to student."
-    );
-    setPendingEnquiryForAdmission(null);
-    loadBranchData(selectedBranchId);
+    setDeletingOfferId(offerId);
+    try {
+      const res = await fetch(`/api/offers/${offerId}`, { method: "DELETE" });
+      const j = await res.json();
+      if (!j.success) return setErrorMsg(j.error?.message || "Failed to delete offer");
+      setOffersList((prev) => prev.filter((o) => o.id !== offerId));
+      setNotice(`Offer "${title}" removed.`);
+    } finally {
+      setDeletingOfferId(null);
+    }
   }
 
   async function handleSaveReminderRules(e: React.FormEvent) {
@@ -1607,121 +1564,13 @@ export default function LibraryOwnerDashboardPage() {
           <div>
             <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171A23] flex items-center gap-2">
               <Users className="h-5 w-5 text-[#365CFF]" />
-              Students, Admissions &amp; Branch Plans
+              Students &amp; Directory
             </h2>
             <p className="text-xs text-[#646A75]">
-              Admit a new student, call/view details, or manage branch fee plans &amp; renewals.
+              Search students, inspect details, call, or manage active allocations.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {orgCtx?.organization.slug && (
-              <button
-                type="button"
-                onClick={() => {
-                  const q = new URLSearchParams();
-                  if (selectedBranchId) q.set("branchId", selectedBranchId);
-                  q.set("staffMode", "1");
-                  q.set("returnTo", "/app?tab=students");
-                  if (pendingEnquiryForAdmission) {
-                    q.set("name", pendingEnquiryForAdmission.fullName);
-                    q.set("mobile", pendingEnquiryForAdmission.mobileE164.replace(/^\+91/, ""));
-                    q.set("shift", pendingEnquiryForAdmission.preferredShift || "FULL_TIME");
-                    q.set("enquiryId", pendingEnquiryForAdmission.id);
-                  }
-                  router.push(`/libraries/${orgCtx.organization.slug}/join?${q.toString()}`);
-                }}
-                className="lw-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                Join {orgCtx.organization.name} →
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowFeePlanControls((v) => !v)}
-              className="lw-btn-secondary px-3.5 py-2 text-xs font-bold"
-            >
-              {showFeePlanControls ? "Hide Fee Plans" : "Manage Fee Plans & Assign"}
-            </button>
-          </div>
         </div>
-
-        {/* Collapsible Fee Plans & Quick Plan Assignment (replaces separate cluttered Memberships tab) */}
-        {showFeePlanControls && (
-          <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <form onSubmit={handleCreateMembershipPlan} className="rounded-xl border border-[#E5E5E2] bg-white p-4 space-y-2.5">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#171A23]">
-                  Create Custom Fee Plan
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    required
-                    value={newPlanName}
-                    onChange={(e) => setNewPlanName(e.target.value)}
-                    placeholder="Plan Name (e.g. Monthly Reserved)"
-                    className="flex-1 min-w-[140px] rounded-lg border border-[#E5E5E2] px-3 py-1.5 text-xs"
-                  />
-                  <input
-                    required
-                    type="number"
-                    min={0}
-                    value={newPlanFeeRupees}
-                    onChange={(e) => setNewPlanFeeRupees(e.target.value)}
-                    placeholder="Fee ₹"
-                    className="w-24 rounded-lg border border-[#E5E5E2] px-3 py-1.5 text-xs"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-full bg-[#365CFF] px-3.5 py-1.5 text-xs font-bold text-white"
-                  >
-                    Create
-                  </button>
-                </div>
-              </form>
-
-              <form onSubmit={handleAssignMembership} className="rounded-xl border border-[#E5E5E2] bg-white p-4 space-y-2.5">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#171A23]">
-                  Assign / Renew Plan for Student
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    required
-                    value={assignMemStudentId}
-                    onChange={(e) => setAssignMemStudentId(e.target.value)}
-                    className="flex-1 min-w-[130px] rounded-lg border border-[#E5E5E2] px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="">Select student...</option>
-                    {studentsList.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.fullName} ({s.studentCode})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    value={assignMemPlanId}
-                    onChange={(e) => setAssignMemPlanId(e.target.value)}
-                    className="flex-1 min-w-[130px] rounded-lg border border-[#E5E5E2] px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="">Select plan...</option>
-                    {membershipPlansList.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} (₹{p.feePaise / 100})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="submit"
-                    className="rounded-full bg-[#171A23] px-3.5 py-1.5 text-xs font-bold text-white"
-                  >
-                    Assign
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
 
         {/* Search & Export Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2066,15 +1915,10 @@ export default function LibraryOwnerDashboardPage() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setAssignMemStudentId(selectedStudentProfile.id);
-                  setShowFeePlanControls(true);
-                  setSelectedStudentProfile(null);
-                  setTab("students");
-                }}
-                className="rounded-full bg-[#171A23] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#365CFF]"
+                onClick={() => setSelectedStudentProfile(null)}
+                className="rounded-full border border-[#E5E5E2] px-4 py-1.5 text-xs font-bold text-[#646A75] hover:bg-[#F7F7F5]"
               >
-                Assign / Renew Plan →
+                Close
               </button>
             </div>
           </div>
@@ -2706,13 +2550,12 @@ export default function LibraryOwnerDashboardPage() {
                     librarySlug={orgCtx?.organization.slug}
                     libraryName={orgCtx?.organization.name}
                     onProceedToAdmission={handleProceedEnquiryToRegister}
-                    onOpenExistingStudentMembership={(studentId, enq) => {
+                    onOpenExistingStudentMembership={(_studentId, enq) => {
                       setErrorMsg(null);
                       setNotice(null);
                       setPendingEnquiryForAdmission(enq);
                       setSelectedBranchId(enq.branchId);
-                      setAssignMemStudentId(studentId);
-                      setShowFeePlanControls(true);
+                      setStudentQuery(enq.mobileE164.replace(/^\+91/, ""));
                       setTab("students");
                     }}
                     onNotice={(msg) => setNotice(msg || null)}
@@ -2826,13 +2669,12 @@ export default function LibraryOwnerDashboardPage() {
             librarySlug={orgCtx?.organization.slug}
             libraryName={orgCtx?.organization.name}
             onProceedToAdmission={handleProceedEnquiryToRegister}
-            onOpenExistingStudentMembership={(studentId, enq) => {
+            onOpenExistingStudentMembership={(_studentId, enq) => {
               setErrorMsg(null);
               setNotice(null);
               setPendingEnquiryForAdmission(enq);
               setSelectedBranchId(enq.branchId);
-              setAssignMemStudentId(studentId);
-              setShowFeePlanControls(true);
+              setStudentQuery(enq.mobileE164.replace(/^\+91/, ""));
               setTab("students");
             }}
             onNotice={(msg) => setNotice(msg || null)}
@@ -3904,13 +3746,24 @@ export default function LibraryOwnerDashboardPage() {
                         </div>
                       </div>
                       {isOwner && (
-                        <button
-                          type="button"
-                          onClick={() => handleBulkBroadcastOffer(off.id)}
-                          className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                        >
-                          Send to All Students (Bulk)
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleBulkBroadcastOffer(off.id)}
+                            className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                          >
+                            Send to All Students (Bulk)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingOfferId === off.id}
+                            onClick={() => handleDeleteOffer(off.id, off.title)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 transition"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {deletingOfferId === off.id ? "Removing..." : "Delete Offer"}
+                          </button>
+                        </div>
                       )}
                     </div>
                   ))}
