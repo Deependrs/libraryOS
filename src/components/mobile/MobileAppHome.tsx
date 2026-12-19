@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { FacilityBadges } from "@/components/facilities/FacilityUI";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { AppLaunch3DSplash } from "@/components/mobile/AppLaunch3DSplash";
 import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
 import {
   AppBottomSheet,
@@ -170,6 +170,46 @@ export function MobileAppHome() {
     fetchFeed(false);
   }, [fetchFeed]);
 
+  // Request GPS location automatically at app startup (after optional 3D launch splash finishes)
+  useEffect(() => {
+    if (typeof window === "undefined" || !navigator.geolocation) return;
+    if (window.sessionStorage.getItem("chapteratoz_geo_prompted") === "1") return;
+
+    const triggerStartupGeo = () => {
+      try {
+        if (window.sessionStorage.getItem("chapteratoz_geo_prompted") === "1") return;
+        window.sessionStorage.setItem("chapteratoz_geo_prompted", "1");
+      } catch {
+        // continue cleanly
+      }
+      setLocating(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          setLocating(false);
+        },
+        () => {
+          setLocating(false);
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      );
+    };
+
+    const splashDone = window.sessionStorage.getItem("chapteratoz_launch_3d_done") === "1";
+    if (splashDone) {
+      const t = window.setTimeout(triggerStartupGeo, 450);
+      return () => window.clearTimeout(t);
+    }
+
+    const onLaunchDone = () => triggerStartupGeo();
+    window.addEventListener("chapteratoz:launch-done", onLaunchDone);
+    const fallbackTimer = window.setTimeout(triggerStartupGeo, 2300);
+    return () => {
+      window.removeEventListener("chapteratoz:launch-done", onLaunchDone);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, []);
+
   function handleLocateMe() {
     if (typeof navigator === "undefined" || !navigator.geolocation) return;
     setLocating(true);
@@ -248,33 +288,46 @@ export function MobileAppHome() {
 
   return (
     <div className="min-h-dvh bg-[#F7F8FA] text-[#111827] pb-[calc(92px+env(safe-area-inset-bottom))] overflow-x-clip">
+      <AppLaunch3DSplash />
       {/* Native Sticky Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl border-b border-[#E6E9F0] pt-[max(10px,env(safe-area-inset-top))] shadow-[0_6px_22px_-16px_rgba(17,24,39,0.12)]">
         <div className="mx-auto max-w-lg px-4 pb-3 space-y-2.5">
-          {/* Greeting & Location Row */}
+          {/* Brand Logo + Company Name & Location Row */}
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={handleLocateMe}
-              className="flex items-center gap-2.5 min-w-0 text-left active:scale-[0.98] transition"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#EEF2FF] text-[#365CFF]">
-                <MapPin className="h-4.5 w-4.5" />
-              </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/chapteratoz/icon-only.svg"
+                alt="ChapterAtoZ logo"
+                width={36}
+                height={36}
+                className="h-9 w-9 shrink-0 rounded-xl border border-[#E6E9F0] bg-white p-0.5 shadow-2xs"
+              />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#111827] truncate">
-                  <span className="truncate">
-                    {coords ? "Near Your Location" : locating ? "Locating..." : detectedCity}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[15px] font-extrabold tracking-tight text-[#202B50]">
+                    Chapter<span className="text-[#365CFF]">AtoZ</span>
                   </span>
-                  <span className="rounded-full bg-[#EEF2FF] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#365CFF]">
-                    {coords ? "GPS" : "LIVE"}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLocateMe}
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold transition active:scale-95 ${
+                      coords
+                        ? "bg-[#EEF2FF] text-[#365CFF]"
+                        : "bg-[#F1F4F9] text-[#4B5563]"
+                    }`}
+                  >
+                    <MapPin className="h-2.5 w-2.5 shrink-0 text-[#365CFF]" />
+                    <span className="max-w-[92px] truncate">
+                      {coords ? "Near You" : locating ? "Locating..." : detectedCity}
+                    </span>
+                  </button>
                 </div>
                 <p className="text-[11px] font-medium text-[#6B7280] truncate">
-                  {greeting} · Tap for nearby study halls
+                  {greeting} · Discover &amp; reserve study seats
                 </p>
               </div>
-            </button>
+            </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -290,7 +343,6 @@ export function MobileAppHome() {
                   </span>
                 )}
               </button>
-              <LanguageSwitcher variant="pearl" />
               <Link
                 href="/student"
                 className="inline-flex h-8.5 items-center gap-1 rounded-full bg-[#111827] px-2.5 text-[11px] font-bold text-white active:scale-95 transition"

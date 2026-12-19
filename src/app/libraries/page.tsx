@@ -177,13 +177,24 @@ export default function DiscoverLibrariesPage() {
           <header className="sticky top-0 z-30 border-b border-[#EAEDF4] bg-white/95 backdrop-blur-xl pt-[max(10px,env(safe-area-inset-top))] shadow-[0_6px_22px_-16px_rgba(17,24,39,0.12)]">
             <div className="mx-auto max-w-lg px-4 pb-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h1 className="text-base font-extrabold tracking-tight text-[#111827]">
-                    Explore Libraries
-                  </h1>
-                  <p className="text-[11px] font-medium text-[#6B7280]">
-                    {loading ? "Finding study halls..." : `${libraries.length} spaces available`}
-                  </p>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/brand/chapteratoz/icon-only.svg"
+                    alt="ChapterAtoZ"
+                    width={32}
+                    height={32}
+                    className="h-8 w-8 shrink-0 rounded-xl border border-[#E6E9F0] bg-white p-0.5"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold tracking-tight text-[#202B50] leading-tight">
+                      Chapter<span className="text-[#365CFF]">AtoZ</span>{" "}
+                      <span className="text-xs font-bold text-[#6B7280]">Explore</span>
+                    </div>
+                    <p className="text-[11px] font-medium text-[#6B7280] truncate">
+                      {loading ? "Finding study halls..." : `${libraries.length} spaces available`}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

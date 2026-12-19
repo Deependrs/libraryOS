@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { AppLaunch3DSplash } from "@/components/mobile/AppLaunch3DSplash";
 import { setNativeAppCookie } from "@/lib/mobile-app-mode";
 
 /**
@@ -101,5 +102,5 @@ export function CapacitorNativeBridge() {
     };
   }, [pathname, router]);
 
-  return null;
+  return <AppLaunch3DSplash />;
 }

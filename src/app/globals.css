@@ -720,3 +720,70 @@ html[data-native-app="true"] body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: contain;
 }
+
+/* 3D Rotating Brand Logo Launch Animation */
+.ca-3d-stage {
+  perspective: 1100px;
+}
+
+.ca-3d-coin {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  transform-style: preserve-3d;
+  animation: ca-logo-spin-3d 1.75s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ca-3d-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.ca-3d-front {
+  transform: translateZ(6px);
+}
+
+.ca-3d-mid {
+  transform: translateZ(0px);
+  backface-visibility: visible;
+}
+
+.ca-3d-back {
+  transform: rotateY(180deg) translateZ(6px);
+}
+
+.ca-3d-shadow {
+  animation: ca-logo-shadow-pulse 1.75s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes ca-logo-spin-3d {
+  0% {
+    transform: rotateX(10deg) rotateY(0deg) scale(0.92);
+  }
+  50% {
+    transform: rotateX(6deg) rotateY(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotateX(10deg) rotateY(360deg) scale(1);
+  }
+}
+
+@keyframes ca-logo-shadow-pulse {
+  0%,
+  100% {
+    transform: scaleX(0.95);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleX(0.6);
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ca-3d-coin,
+  .ca-3d-shadow {
+    animation: none;
+  }
+}

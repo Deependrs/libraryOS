@@ -44,7 +44,6 @@ import {
   Clock,
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { buildDueWhatsappLink } from "@/lib/whatsapp-link";
 import { openRazorpayCheckout } from "@/lib/razorpay-client";
 import { EnquiriesPanel, type EnquiryItem } from "@/components/admin/EnquiriesPanel";
@@ -2231,7 +2230,6 @@ export default function LibraryOwnerDashboardPage() {
                     ))}
                   </select>
                 </div>
-                <LanguageSwitcher variant="pearl" />
                 {orgCtx && (
                   <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E2] bg-white px-3 py-1 text-xs font-semibold text-[#171A23]">
                     {orgCtx.currentUser.fullName}

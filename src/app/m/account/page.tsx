@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Timer,
 } from "lucide-react";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
 
 export default function MobileAccountHubPage() {
@@ -47,21 +46,19 @@ export default function MobileAccountHubPage() {
             <img
               src="/brand/chapteratoz/icon-only.svg"
               alt="ChapterAtoZ"
-              width={32}
-              height={32}
-              className="h-8 w-8 rounded-xl border border-[#E5E7EB] bg-white p-0.5"
+              width={34}
+              height={34}
+              className="h-8.5 w-8.5 rounded-xl border border-[#E5E7EB] bg-white p-0.5"
             />
             <div className="min-w-0">
-              <h1 className="text-base font-extrabold tracking-tight text-[#111827]">
+              <div className="text-sm font-extrabold tracking-tight text-[#202B50] leading-tight">
+                Chapter<span className="text-[#365CFF]">AtoZ</span>
+              </div>
+              <p className="text-[11px] font-medium text-[#6B7280] truncate">
                 Account &amp; Portals
-              </h1>
-              <p className="text-[11px] font-medium text-[#6B7280]">
-                Switch between Student &amp; Owner tools
               </p>
             </div>
           </div>
-
-          <LanguageSwitcher variant="pearl" />
         </div>
       </header>
 
